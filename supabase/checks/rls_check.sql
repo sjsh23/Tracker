@@ -134,7 +134,7 @@ begin
   select count(*) into n from public.accounts;
   if n <> 4 then raise exception 'FAIL: owner sees % accounts, expected 4', n; end if;
   select count(*) into n from public.categories;
-  if n <> 6 then raise exception 'FAIL: owner sees % categories, expected 6', n; end if;
+  if n <> 7 then raise exception 'FAIL: owner sees % categories, expected 7', n; end if;
   select count(*) into n from public.budgets;
   if n <> 5 then raise exception 'FAIL: owner sees % budgets, expected 5', n; end if;
 
@@ -195,5 +195,109 @@ begin
   raise notice 'ok: constraints, delete rule and updated_at trigger';
 end;
 $$;
+
+-- 6. Migration 0002: discarded status, transfer links and fees.
+do $$
+declare
+  owner uuid := '00000000-0000-0000-0000-000000000000';
+  bca uuid; gopay uuid; fees uuid; msg uuid;
+  debit_id uuid; credit_id uuid; fee_id uuid; peer uuid; n bigint;
+begin
+  select id into bca   from public.accounts   where user_id = owner and name = 'BCA';
+  select id into gopay from public.accounts   where user_id = owner and name = 'GoPay';
+  select id into fees  from public.categories where user_id = owner and name = 'Fees';
+
+  select id into msg from public.raw_messages where user_id = owner limit 1;
+  update public.raw_messages set parse_status = 'discarded' where id = msg;
+
+  -- BCA sends 202.500, GoPay receives 200.000: a 2.500 fee.
+  insert into public.transactions (user_id, account_id, amount_idr, direction, occurred_at, source, is_transfer)
+  values (owner, bca, 202500, 'debit', now(), 'manual', true) returning id into debit_id;
+  insert into public.transactions (user_id, account_id, amount_idr, direction, occurred_at, source, is_transfer, transfer_peer_id)
+  values (owner, gopay, 200000, 'credit', now(), 'manual', true, debit_id) returning id into credit_id;
+  update public.transactions set transfer_peer_id = credit_id where id = debit_id;
+  insert into public.transactions (user_id, account_id, category_id, amount_idr, direction, merchant, occurred_at, source, transfer_fee_for_id)
+  values (owner, bca, fees, 2500, 'debit', 'Transfer fee', now(), 'manual', debit_id) returning id into fee_id;
+
+  delete from public.transactions where id = credit_id;
+  select transfer_peer_id into peer from public.transactions where id = debit_id;
+  if peer is not null then
+    raise exception 'FAIL: deleting one transfer side did not clear the peer link';
+  end if;
+
+  delete from public.transactions where id = debit_id;
+  select count(*) into n from public.transactions where id = fee_id;
+  if n <> 0 then raise exception 'FAIL: deleting the debit side kept its fee row'; end if;
+
+  raise notice 'ok: discarded status, transfer links and fee cascade';
+end;
+$$;
+
+
+-- 7. Migration 0002: claim functions for parsing and retries.
+do $$
+declare
+  owner uuid := '00000000-0000-0000-0000-000000000000';
+  m1 uuid; m2 uuid; m3 uuid; n bigint; st text;
+begin
+  insert into public.raw_messages (user_id, source, sender, body, received_at)
+  values (owner, 'email', 'bca@example.com', 'Claim test 1', now()) returning id into m1;
+
+  -- First claim wins, an immediate second claim gets nothing.
+  select count(*) into n from public.claim_raw_message(m1);
+  if n <> 1 then raise exception 'FAIL: first claim returned % rows', n; end if;
+  select count(*) into n from public.claim_raw_message(m1);
+  if n <> 0 then raise exception 'FAIL: second claim returned % rows', n; end if;
+
+  -- After 10 minutes the claim is stale and can be taken again.
+  update public.raw_messages set last_attempt_at = now() - interval '11 minutes' where id = m1;
+  select count(*) into n from public.claim_raw_message(m1);
+  if n <> 1 then raise exception 'FAIL: stale claim was not reclaimable'; end if;
+
+  -- With 3 attempts used, no more claims; the sweeper marks it failed.
+  update public.raw_messages
+  set parse_attempts = 3, last_attempt_at = now() - interval '11 minutes'
+  where id = m1;
+  select count(*) into n from public.claim_raw_message(m1);
+  if n <> 0 then raise exception 'FAIL: claimed a message with 3 attempts'; end if;
+
+  -- A message pending for 11 minutes with no attempt, and a brand new one.
+  insert into public.raw_messages (user_id, source, sender, body, received_at, created_at)
+  values (owner, 'sms', 'BCA', 'Claim test 2', now(), now() - interval '11 minutes')
+  returning id into m2;
+  insert into public.raw_messages (user_id, source, sender, body, received_at)
+  values (owner, 'sms', 'BCA', 'Claim test 3', now()) returning id into m3;
+
+  select count(*) into n from public.claim_stale_raw_messages(20) where id = m2;
+  if n <> 1 then raise exception 'FAIL: sweeper did not claim the stale message'; end if;
+  select count(*) into n from public.raw_messages where id = m3 and parse_attempts = 0;
+  if n <> 1 then raise exception 'FAIL: sweeper claimed a brand new message'; end if;
+  select parse_status into st from public.raw_messages where id = m1;
+  if st <> 'failed' then raise exception 'FAIL: 3-attempt message is %, expected failed', st; end if;
+
+  raise notice 'ok: claim functions';
+end;
+$$;
+
+-- Logged-in users (and anon) cannot call the claim functions.
+set role authenticated;
+select set_config('request.jwt.claims',
+  '{"sub": "00000000-0000-0000-0000-000000000000", "role": "authenticated"}', false);
+do $$
+begin
+  begin
+    perform public.claim_stale_raw_messages(1);
+    raise exception 'FAIL: authenticated could run claim_stale_raw_messages';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.claim_raw_message(gen_random_uuid());
+    raise exception 'FAIL: authenticated could run claim_raw_message';
+  exception when insufficient_privilege then null;
+  end;
+  raise notice 'ok: claim functions are backend only';
+end;
+$$;
+reset role;
 
 do $$ begin raise notice 'PASS: all schema and RLS checks passed'; end; $$;

@@ -35,15 +35,17 @@ Status: passes on local Postgres 16 in Docker (`supabase/checks/`). The Supabase
 
 File: `docs/api.md`.
 
-- [ ] `POST /ingest` (token header `X-Ingest-Token`): request body, responses, duplicate and error cases.
-- [ ] Transactions: list (filters: month, account, category, search), get, create (manual), update, delete, mark as transfer.
-- [ ] Review queue: list, confirm (with edited fields), discard, keep one or keep both for duplicates.
-- [ ] Categories, merchant rules, budgets (by month), accounts: list and edit.
-- [ ] Dashboard summary: month total, budget used, spending by category, recent transactions.
-- [ ] CSV export.
-- [ ] Auth: every endpoint except `/ingest` needs a Supabase session JWT.
+- [x] `POST /ingest` (token header `X-Ingest-Token`): request body, responses, duplicate and error cases.
+- [x] Transactions: list (filters: month, account, category, search), get, create (manual), update, delete, mark as transfer.
+- [x] Review queue: list, confirm (with edited fields), discard, keep one or keep both for duplicates.
+- [x] Categories, merchant rules, budgets (by month), accounts: list and edit.
+- [x] Dashboard summary: month total, budget used, spending by category, recent transactions.
+- [x] CSV export.
+- [x] Auth: every endpoint except `/ingest` needs a Supabase session JWT.
 
 Done when: every screen in `docs/design/` can be built from these endpoints alone.
+
+Status: done. Section 13 of `docs/api.md` maps every element of the five screens to an endpoint. The spec needed migration `0002_transfers_retries_discard.sql` (transfer links and fees, parse retries, `discarded` status), checked locally like step 1.
 
 ## Step 3. Repo and project setup
 
@@ -61,6 +63,7 @@ Done when: `GET /health` answers on the hosted backend and the hosted frontend s
 - [ ] `app/masking.py`: placeholders, private config list, fail-closed check; unit tests with the sample from `docs/prd.md` and the audit receipts.
 - [ ] `app/parsers/<first_sender>.py` with unit tests from `docs/receipts/`.
 - [ ] `POST /ingest`: check token, save raw message, duplicate check, parse, save transaction.
+- [ ] Test that a message with no regex match reaches `llm` or `failed` without the sweeper.
 - [ ] One iOS Shortcut for that sender, documented in `docs/shortcuts.md`.
 
 Done when: a real receipt lands in `transactions` in under a minute with no manual step.

@@ -30,7 +30,8 @@ begin
     (owner_id, 'Transport'),
     (owner_id, 'Shopping'),
     (owner_id, 'Bills'),
-    (owner_id, 'Others')
+    (owner_id, 'Others'),
+    (owner_id, 'Fees')   -- transfer fees (see docs/api.md, transfers)
   on conflict (user_id, name) do nothing;
 
   -- Sample budgets from the design. Groceries has no budget yet.

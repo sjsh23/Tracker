@@ -4,6 +4,8 @@ Ten Postgres tables in Supabase. This file is the source of truth for the schema
 
 Change from the PRD: budgets moved out of `categories.monthly_budget_idr` into their own `budgets` table, one row per category per month, so budget history is kept for the Insights budget optimizer.
 
+Migrations: `supabase/migrations/0001_initial_schema.sql` (everything below unless marked), then `0002_transfers_retries_discard.sql` (columns and functions marked "0002", added for `docs/api.md`).
+
 ## Conventions (apply to every table)
 
 - `id uuid primary key default gen_random_uuid()`
@@ -27,6 +29,8 @@ erDiagram
   categories ||--o{ merchant_rules : "assigned by"
   categories ||--o{ budgets : "budgeted in"
   transactions ||--o{ insights : "flagged by"
+  transactions |o--o| transactions : "transfer peer"
+  transactions ||--o{ transactions : "fee for"
   model_runs ||--o{ insights : "produces"
 ```
 
@@ -78,6 +82,8 @@ One budget per category per month.
 
 Unique: `(user_id, category_id, month)`.
 
+Carry forward (done by the API, not the database): when a month up to the current one has no budget rows, the first read copies the rows of the latest earlier month that has any. Future months are never filled automatically. See `docs/api.md`, section 9.
+
 ### raw_messages
 Every incoming message, saved before parsing.
 
@@ -89,7 +95,16 @@ Every incoming message, saved before parsing.
 | subject | text | null |
 | body | text | not null |
 | received_at | timestamptz | not null |
-| parse_status | text | not null, default `pending`; check in (`pending`, `parsed`, `llm`, `review`, `failed`, `duplicate`) |
+| parse_status | text | not null, default `pending`; check in (`pending`, `parsed`, `llm`, `review`, `failed`, `duplicate`, `discarded`). `discarded` added in 0002 |
+| parse_attempts | int | 0002. Not null, default 0; how many times parsing was claimed |
+| last_attempt_at | timestamptz | 0002. Null until the first claim |
+
+Statuses: `pending` waiting to be parsed; `parsed` done; `llm` LLM draft waiting in review; `review` regex draft waiting in review (possible duplicate); `failed` nothing usable, waiting in review; `duplicate` you chose Keep one; `discarded` you discarded the draft. The raw message is never deleted by the app.
+
+Parsing is claimed through two functions (0002), so exactly one worker parses each message. Both are single atomic `UPDATE ... RETURNING` statements, `security invoker`, and executable by `service_role` only:
+
+- `claim_raw_message(p_id uuid)`: claims one `pending` message with fewer than 3 attempts whose last attempt is null or over 10 minutes old. Sets `last_attempt_at = now()` and adds 1 to `parse_attempts`. Returns the row, or nothing if someone else holds it.
+- `claim_stale_raw_messages(p_limit int default 20)`: for the retry sweeper. First sets `failed` on pending messages with 3 attempts, then claims up to `p_limit` pending messages whose last attempt (or arrival) is over 10 minutes old.
 
 ### transactions
 One row per spending or income event.
@@ -108,6 +123,10 @@ One row per spending or income event.
 | is_transfer | boolean | not null, default false |
 | note | text | null |
 | updated_at | timestamptz | not null, default now(); kept current by a trigger |
+| transfer_peer_id | uuid | 0002. Null; the other side of a transfer, FK `transactions.id` on delete set null. Both sides point at each other |
+| transfer_fee_for_id | uuid | 0002. Null; set on a fee row, pointing at the transfer's debit side. FK `transactions.id` on delete cascade |
+
+Transfers and fees: when a linked transfer's debit is larger than its credit (BCA sends 202.500, GoPay receives 200.000), the API adds a fee row for the difference: a debit on the debit side's account, category Fees, not a transfer. Fee rows count toward spending (category and month totals) but are excluded from account-level totals, since the debit side already includes the fee.
 
 ### merchant_rules
 Keyword rules for auto-categorizing.
@@ -166,8 +185,9 @@ What the Insights screen shows, plus feedback.
 | `raw_messages (user_id, received_at desc) where parse_status in ('review', 'llm', 'failed')` | Review queue |
 | `budgets (user_id, month)` | Home: budgets for this month |
 | `insights (user_id, status, created_at desc)` | Insights screen |
+| `raw_messages ((coalesce(last_attempt_at, created_at))) where parse_status = 'pending'` | Retry sweeper (0002) |
 
-Postgres does not index foreign keys on its own: also index every FK column not covered above.
+Postgres does not index foreign keys on its own: also index every FK column not covered above (including `transfer_peer_id` and `transfer_fee_for_id` from 0002).
 
 ## Row-level security
 
@@ -179,6 +199,6 @@ Postgres does not index foreign keys on its own: also index every FK column not 
 
 Seed rows need your Supabase Auth user id. It is one `owner_id` variable at the top of the file's DO block (not a psql `:owner_id` variable, which the Supabase SQL editor cannot run), with a comment saying where to find the id.
 
-- Categories: Food & drinks, Groceries, Transport, Shopping, Bills, Others.
+- Categories: Food & drinks, Groceries, Transport, Shopping, Bills, Others, Fees (for transfer fees).
 - Budgets for the current month (sample values from the design): Food & drinks 1.800.000, Shopping 1.000.000, Bills 1.200.000, Transport 1.000.000, Others 1.000.000. Groceries has no budget yet.
 - Accounts: Cash (`cash`), BCA (`bank`), GoPay (`ewallet`), OVO (`ewallet`).

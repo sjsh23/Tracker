@@ -5,7 +5,8 @@ The database for the expense tracker. The schema follows `docs/data-model.md`.
 | File | What it does |
 | --- | --- |
 | `migrations/0001_initial_schema.sql` | Creates the ten tables, constraints, indexes, the `updated_at` trigger and row-level security. Run once per database. |
-| `seed.sql` | Adds your starter categories, this month's budgets and four accounts (Cash, BCA, GoPay, OVO). Safe to run again. |
+| `migrations/0002_transfers_retries_discard.sql` | Adds transfer links and fee rows, parse retry counters with the claim functions, and the `discarded` status. Run after 0001. |
+| `seed.sql` | Adds your starter categories (including Fees, for transfer fees), this month's budgets and four accounts (Cash, BCA, GoPay, OVO). Safe to run again. |
 | `checks/local_auth_stub.sql` | Local testing only: fakes the parts of Supabase a plain Postgres lacks. Never run it on Supabase. |
 | `checks/rls_check.sql` | Local testing only: proves each user sees only their own rows, plus a few constraint checks. |
 
@@ -22,7 +23,7 @@ Put the same id in `.env` as `OWNER_USER_ID`.
 ## Option A: the Supabase SQL editor (simplest)
 
 1. Dashboard > SQL Editor > New query.
-2. Paste all of `migrations/0001_initial_schema.sql` and run it.
+2. Paste all of `migrations/0001_initial_schema.sql` and run it. Then the same for `0002_transfers_retries_discard.sql`. Migrations always run in number order.
 3. Paste `seed.sql` (with your id filled in) and run it.
 
 ## Option B: the Supabase CLI
@@ -61,9 +62,10 @@ docker cp supabase tracker-pg:/supabase
 docker exec tracker-pg psql -U postgres -v ON_ERROR_STOP=1 -1 \
   -f /supabase/checks/local_auth_stub.sql \
   -f /supabase/migrations/0001_initial_schema.sql \
+  -f /supabase/migrations/0002_transfers_retries_discard.sql \
   -f /supabase/seed.sql
 docker exec tracker-pg psql -U postgres -v ON_ERROR_STOP=1 -f /supabase/checks/rls_check.sql
 docker rm -f tracker-pg
 ```
 
-The last check prints `PASS: all schema and RLS checks passed`. Any problem stops with an error starting `FAIL:`. `rls_check.sql` expects a fresh database (it inserts fixed test rows), so recreate the container to rerun it.
+The last check covers row-level security, constraints, transfer links and fees, and the claim functions. It prints `PASS: all schema and RLS checks passed`. Any problem stops with an error starting `FAIL:`. `rls_check.sql` expects a fresh database (it inserts fixed test rows), so recreate the container to rerun it.
