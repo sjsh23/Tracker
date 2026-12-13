@@ -1,0 +1,184 @@
+# Data model
+
+Ten Postgres tables in Supabase. This file is the source of truth for the schema: it replaces the data model table and ERD in `docs/prd.md` where they differ.
+
+Change from the PRD: budgets moved out of `categories.monthly_budget_idr` into their own `budgets` table, one row per category per month, so budget history is kept for the Insights budget optimizer.
+
+## Conventions (apply to every table)
+
+- `id uuid primary key default gen_random_uuid()`
+- `user_id uuid not null default auth.uid() references auth.users (id) on delete cascade`
+- `created_at timestamptz not null default now()`
+- Status-like columns are `text` with a `CHECK (col in (...))` list, not Postgres enums, so adding a value is a one-line migration.
+- Money is whole rupiah in `bigint`, always positive (`amount_idr > 0`). The sign lives in `direction` (`debit` or `credit`).
+- Timestamps are `timestamptz`. The app shows them in Asia/Jakarta.
+- Row-level security is on for every table (see the end of this file).
+
+## ERD
+
+```mermaid
+erDiagram
+  parsers ||--o{ raw_messages : "parses"
+  raw_messages ||--o{ transactions : "produces"
+  raw_messages ||--o{ llm_requests : "logged as"
+  accounts ||--o{ transactions : "moves money"
+  categories ||--o{ transactions : "classifies"
+  categories ||--o{ categories : "parent of"
+  categories ||--o{ merchant_rules : "assigned by"
+  categories ||--o{ budgets : "budgeted in"
+  transactions ||--o{ insights : "flagged by"
+  model_runs ||--o{ insights : "produces"
+```
+
+## Tables
+
+Columns below leave out `id`, `user_id` and `created_at`, which every table has.
+
+### parsers
+Which parser handles which sender, for debugging and re-parsing.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| sender_match | text | not null; an email address, domain or SMS sender ID |
+| name | text | not null; the Python module name, for example `bca_email` |
+| version | int | not null, default 1 |
+| active | boolean | not null, default true |
+
+Unique: `(user_id, name)`.
+
+### accounts
+Where money moved from or to.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| name | text | not null (BCA, GoPay, OVO, Cash) |
+| type | text | not null; check in (`bank`, `ewallet`, `cash`, `card`) |
+| sender_match | text | null; links incoming messages to this account |
+
+Unique: `(user_id, name)`.
+
+### categories
+Category tree.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| parent_id | uuid | null; FK `categories.id` on delete set null |
+| name | text | not null |
+
+Unique: `(user_id, name)`.
+
+### budgets (new)
+One budget per category per month.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| category_id | uuid | not null; FK `categories.id` on delete cascade |
+| month | date | not null; always the first day of the month (check `extract(day from month) = 1`) |
+| amount_idr | bigint | not null; check `amount_idr > 0` |
+
+Unique: `(user_id, category_id, month)`.
+
+### raw_messages
+Every incoming message, saved before parsing.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| parser_id | uuid | null; FK `parsers.id` on delete set null |
+| source | text | not null; check in (`email`, `sms`, `screenshot`, `manual`) |
+| sender | text | null |
+| subject | text | null |
+| body | text | not null |
+| received_at | timestamptz | not null |
+| parse_status | text | not null, default `pending`; check in (`pending`, `parsed`, `llm`, `review`, `failed`, `duplicate`) |
+
+### transactions
+One row per spending or income event.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| raw_message_id | uuid | null (manual rows have none); FK `raw_messages.id` on delete set null |
+| account_id | uuid | not null; FK `accounts.id` on delete restrict |
+| category_id | uuid | null until categorized; FK `categories.id` on delete restrict |
+| amount_idr | bigint | not null; check `amount_idr > 0` |
+| direction | text | not null; check in (`debit`, `credit`) |
+| merchant | text | null |
+| occurred_at | timestamptz | not null |
+| status | text | not null, default `confirmed`; check in (`confirmed`, `review`) |
+| source | text | not null; check in (`regex`, `llm`, `manual`) |
+| is_transfer | boolean | not null, default false |
+| note | text | null |
+| updated_at | timestamptz | not null, default now(); kept current by a trigger |
+
+### merchant_rules
+Keyword rules for auto-categorizing.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| category_id | uuid | not null; FK `categories.id` on delete cascade |
+| pattern | text | not null; case-insensitive substring of the merchant |
+| created_from | text | not null; check in (`manual`, `edit`) |
+
+Unique: `(user_id, pattern)`.
+
+### llm_requests
+Audit log of exactly what the LLM saw. The placeholder map is never stored.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| raw_message_id | uuid | not null; FK `raw_messages.id` on delete cascade |
+| provider | text | not null (for example `groq`) |
+| model | text | not null |
+| masked_text | text | not null |
+| response_json | jsonb | null when the call was blocked or failed |
+| mask_check | text | not null; check in (`passed`, `blocked`) |
+
+### model_runs (Insights, P2)
+Model versions and evaluation results.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| model_name | text | not null |
+| version | text | not null |
+| trained_at | timestamptz | not null |
+| train_rows | int | not null |
+| metrics_json | jsonb | not null, default `{}` |
+
+### insights (Insights, P2)
+What the Insights screen shows, plus feedback.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| model_run_id | uuid | not null; FK `model_runs.id` on delete cascade |
+| transaction_id | uuid | null; for alerts about one transaction; FK `transactions.id` on delete set null |
+| type | text | not null; check in (`forecast`, `anomaly`, `recurring`, `pattern`, `budget`) |
+| period | daterange | null |
+| payload_json | jsonb | not null, default `{}` |
+| reason_text | text | not null; the plain-language reason shown to the user |
+| status | text | not null, default `new`; check in (`new`, `useful`, `dismissed`) |
+
+## Indexes
+
+| Index | Serves |
+| --- | --- |
+| `transactions (user_id, occurred_at desc)` | Activity list, newest first |
+| `transactions (user_id, category_id, occurred_at)` | Home: spending by category this month |
+| `transactions (user_id, account_id, amount_idr, occurred_at)` | Duplicate check (F4) |
+| `raw_messages (user_id, received_at desc) where parse_status in ('review', 'llm', 'failed')` | Review queue |
+| `budgets (user_id, month)` | Home: budgets for this month |
+| `insights (user_id, status, created_at desc)` | Insights screen |
+
+Postgres does not index foreign keys on its own: also index every FK column not covered above.
+
+## Row-level security
+
+- `alter table ... enable row level security` on all ten tables.
+- Four policies per table (select, insert, update, delete), each `using (user_id = auth.uid())`, and `with check (user_id = auth.uid())` on insert and update.
+- The FastAPI backend uses the Supabase service-role key, which bypasses row-level security. It must therefore set `user_id` explicitly on every insert, from the `OWNER_USER_ID` setting in `.env`. The iOS Shortcut never talks to Supabase directly.
+
+## Seed data (`supabase/seed.sql`)
+
+Seed rows need your Supabase Auth user id. Use one placeholder, `:owner_id`, set at the top of the file, and say so in a comment.
+
+- Categories: Food & drinks, Groceries, Transport, Shopping, Bills, Others.
+- Budgets for the current month (sample values from the design): Food & drinks 1.800.000, Shopping 1.000.000, Bills 1.200.000, Transport 1.000.000, Others 1.000.000. Groceries has no budget yet.
+- Accounts: Cash (`cash`), BCA (`bank`), GoPay (`ewallet`), OVO (`ewallet`).
