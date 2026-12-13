@@ -68,7 +68,7 @@ The backend checks the token in one of two ways, set by `SUPABASE_JWT_VERIFY` in
 | Mode | For | How |
 | --- | --- | --- |
 | `jwks` (default) | Projects on asymmetric signing keys (ES256 or RS256), which Supabase recommends | Verify the signature locally with the public keys from `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` |
-| `auth_server` | Projects still on the legacy shared JWT secret (HS256), which Supabase no longer recommends | Call `GET {SUPABASE_URL}/auth/v1/user` with headers `apikey: <anon key>` and the same `Authorization` header; 200 means valid |
+| `auth_server` | Projects still on the legacy shared JWT secret (HS256), which Supabase no longer recommends | Call `GET {SUPABASE_URL}/auth/v1/user` with headers `apikey: <publishable key>` and the same `Authorization` header; 200 means valid |
 
 To see which one your project uses: open the JWKS URL. If it returns no keys, the project is on the shared secret, so use `auth_server`.
 
@@ -169,7 +169,7 @@ Limits run before the token check, so someone guessing tokens is slowed down too
 1. sets `failed` on pending messages that already used 3 attempts (they show in review);
 2. claims pending messages whose last attempt (or arrival, if never attempted) is more than 10 minutes old, adding one to `parse_attempts`.
 
-The sweeper parses only the rows it got back. Both claim functions are single atomic `UPDATE ... RETURNING` statements, so the sweeper and a background task can never parse the same message twice. They run with the service role only.
+The sweeper parses only the rows it got back. Both claim functions are single atomic `UPDATE ... RETURNING` statements, so the sweeper and a background task can never parse the same message twice. Only the backend can run them (execute is revoked from `anon` and `authenticated`); it calls them with plain SQL over its direct connection, for example `select * from claim_raw_message(%s)`.
 
 **Responses**
 

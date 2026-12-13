@@ -6,7 +6,7 @@
 \set ON_ERROR_STOP on
 
 
--- 1. As the table owner (like the backend with the service-role key), give the
+-- 1. As the table owner (like the backend's direct connection), give the
 --    owner at least one row in every table that the seed leaves empty.
 reset role;
 

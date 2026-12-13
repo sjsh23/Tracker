@@ -227,8 +227,8 @@ create trigger transactions_set_updated_at
 -- user_id is their own. `anon` gets no policy, so it sees nothing.
 -- `(select auth.uid())` instead of `auth.uid()` lets Postgres evaluate it once
 -- per query rather than once per row (Supabase's recommended form).
--- The backend uses the service-role key, which bypasses these policies, so it
--- must set user_id itself on every insert.
+-- The backend connects directly as the postgres role (DATABASE_URL), which
+-- bypasses these policies, so it must set user_id itself on every insert.
 
 do $$
 declare

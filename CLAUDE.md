@@ -18,7 +18,7 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 | Database and auth | Supabase: Postgres, Auth, row-level security (`supabase/`) |
 | LLM parser | Groq free tier, JSON output, masked text only |
 | Frontend | React, Vite, TypeScript, Tailwind, vite-plugin-pwa (`frontend/`) |
-| Hosting | Frontend: Vercel or Cloudflare Pages. Backend: Render, Railway or Fly.io (free tiers) |
+| Hosting | Frontend: Cloudflare Pages. Backend: Render free plan, Singapore (`render.yaml`). See `docs/deploy.md` |
 | ML (P2) | scikit-learn, statsmodels, PuLP, nightly job |
 
 ## Decisions since the PRD
@@ -27,7 +27,10 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 - Frontend is React + Vite + Tailwind, because the approved Stitch design is written in Tailwind classes.
 - The design is Rupiah Minimal, dark only (`docs/design/`).
 - `raw_messages.parser_id` is a foreign key to `parsers`; `insights.transaction_id` is an optional link to one transaction.
-- The backend writes with the Supabase service-role key and sets `user_id` from `OWNER_USER_ID` on every insert.
+- The backend connects to Postgres directly with psycopg (`DATABASE_URL`, the `postgres` role through Supabase's session pooler) and writes plain SQL. That role bypasses row-level security, so the backend sets `user_id` from `OWNER_USER_ID` on every insert and never lets a request choose it. The pool is synchronous: endpoints that use it are plain `def`.
+- Supabase keys are the new publishable key (frontend, and the `apikey` header); the legacy anon and service_role keys are not used. The backend needs no secret key.
+- Tailwind is 3.4, because `docs/design/tailwind-theme.js` is a v3 config. Fonts come from `@fontsource` (bundled, work offline).
+- Render's free plan sleeps after 15 minutes idle and takes about a minute to wake; the PWA shows "Waking the server" meanwhile.
 
 ## Rules that must not be broken
 
@@ -57,7 +60,9 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 ## Environment
 
 - Development is on Windows. Use Git Bash or PowerShell commands that work on Windows; no macOS-only tooling. There is no Mac, so no Xcode.
-- Commands (fill these in during step 3):
-  - Backend: `cd backend && uv run fastapi dev app/main.py`, tests `uv run pytest`
-  - Frontend: `cd frontend && npm run dev`, build `npm run build`
-  - Database: `supabase db push`
+- Settings live in one `.env` at the repo root, shared by backend and frontend (`frontend/vite.config.ts` sets `envDir: '..'`).
+- Commands:
+  - Backend (from `backend/`): run `uv run fastapi dev app/main.py`; checks `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`; add a package `uv add <name>` (ask first); database check `uv run python -m scripts.check_db`.
+  - Frontend (from `frontend/`): run `npm run dev` (http://localhost:5173); build `npm run build`.
+  - Database: paste migrations into the Supabase SQL editor in number order, or `npx supabase link` then `npx supabase db push`. Local check in Docker: see `supabase/README.md`.
+  - CI: `.github/workflows/ci.yml` runs the backend checks and the frontend build on every push.

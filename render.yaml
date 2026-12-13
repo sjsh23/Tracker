@@ -1,0 +1,35 @@
+# Render Blueprint for the backend (Render dashboard > New > Blueprint).
+# Secrets are `sync: false`: Render asks for them in the dashboard, and they
+# never live in git. See docs/deploy.md.
+services:
+  - type: web
+    name: tracker-backend
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install uv && uv sync --locked --no-dev
+    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: TZ
+        value: Asia/Jakarta
+      - key: SUPABASE_JWT_VERIFY
+        value: jwks
+      - key: LLM_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: OWNER_USER_ID
+        sync: false
+      - key: INGEST_TOKEN
+        sync: false
+      - key: FRONTEND_ORIGINS
+        sync: false

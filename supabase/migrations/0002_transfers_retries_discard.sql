@@ -99,7 +99,7 @@ begin
 end;
 $$;
 
--- Only the backend (service role) may claim messages.
+-- Only the backend (its direct postgres connection) may claim messages.
 revoke execute on function public.claim_raw_message(uuid) from public, anon, authenticated;
 revoke execute on function public.claim_stale_raw_messages(int) from public, anon, authenticated;
 grant execute on function public.claim_raw_message(uuid) to service_role;

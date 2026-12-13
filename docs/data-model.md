@@ -101,7 +101,7 @@ Every incoming message, saved before parsing.
 
 Statuses: `pending` waiting to be parsed; `parsed` done; `llm` LLM draft waiting in review; `review` regex draft waiting in review (possible duplicate); `failed` nothing usable, waiting in review; `duplicate` you chose Keep one; `discarded` you discarded the draft. The raw message is never deleted by the app.
 
-Parsing is claimed through two functions (0002), so exactly one worker parses each message. Both are single atomic `UPDATE ... RETURNING` statements, `security invoker`, and executable by `service_role` only:
+Parsing is claimed through two functions (0002), so exactly one worker parses each message. Both are single atomic `UPDATE ... RETURNING` statements, `security invoker`, and not executable by `anon` or `authenticated` (the backend runs them over its direct connection):
 
 - `claim_raw_message(p_id uuid)`: claims one `pending` message with fewer than 3 attempts whose last attempt is null or over 10 minutes old. Sets `last_attempt_at = now()` and adds 1 to `parse_attempts`. Returns the row, or nothing if someone else holds it.
 - `claim_stale_raw_messages(p_limit int default 20)`: for the retry sweeper. First sets `failed` on pending messages with 3 attempts, then claims up to `p_limit` pending messages whose last attempt (or arrival) is over 10 minutes old.
@@ -193,7 +193,7 @@ Postgres does not index foreign keys on its own: also index every FK column not 
 
 - `alter table ... enable row level security` on all ten tables.
 - Four policies per table (select, insert, update, delete), each `using (user_id = auth.uid())`, and `with check (user_id = auth.uid())` on insert and update.
-- The FastAPI backend uses the Supabase service-role key, which bypasses row-level security. It must therefore set `user_id` explicitly on every insert, from the `OWNER_USER_ID` setting in `.env`. The iOS Shortcut never talks to Supabase directly.
+- The FastAPI backend connects directly as the `postgres` role (`DATABASE_URL`, through Supabase's session pooler), which bypasses row-level security. It must therefore set `user_id` explicitly on every insert, from the `OWNER_USER_ID` setting in `.env`. The iOS Shortcut never talks to Supabase directly.
 
 ## Seed data (`supabase/seed.sql`)
 

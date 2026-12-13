@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Base styles from docs/design/tokens.css. Dark only. */
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-dark-surface font-body text-dark-on-surface antialiased;
+    min-height: 100dvh;
+    /* The iPhone status bar is translucent over the app (see index.html). */
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  ::selection {
+    background: rgb(183 196 255 / 0.25);
+  }
+
+  :focus-visible {
+    outline: 2px solid theme('colors.dark-primary');
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}

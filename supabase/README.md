@@ -9,6 +9,7 @@ The database for the expense tracker. The schema follows `docs/data-model.md`.
 | `seed.sql` | Adds your starter categories (including Fees, for transfer fees), this month's budgets and four accounts (Cash, BCA, GoPay, OVO). Safe to run again. |
 | `checks/local_auth_stub.sql` | Local testing only: fakes the parts of Supabase a plain Postgres lacks. Never run it on Supabase. |
 | `checks/rls_check.sql` | Local testing only: proves each user sees only their own rows, plus a few constraint checks. |
+| `checks/supabase_rls_check.sql` | Run once on the real Supabase project: proves a second test user sees none of your rows. Read-only. |
 
 ## Before the seed: your user id
 
@@ -25,6 +26,7 @@ Put the same id in `.env` as `OWNER_USER_ID`.
 1. Dashboard > SQL Editor > New query.
 2. Paste all of `migrations/0001_initial_schema.sql` and run it. Then the same for `0002_transfers_retries_discard.sql`. Migrations always run in number order.
 3. Paste `seed.sql` (with your id filled in) and run it.
+4. Create a second test user (Authentication > Users > Add user), paste its id into `checks/supabase_rls_check.sql`, and run that. "Success. No rows returned" means it passed.
 
 ## Option B: the Supabase CLI
 
@@ -47,8 +49,8 @@ Later schema changes go in new files (`0002_...sql`, ...); never edit a migratio
 ## How row-level security works here
 
 - Row-level security (RLS) is on for every table. Each table has four policies (select, insert, update, delete) that only allow rows where `user_id` is the logged-in user (`auth.uid()`). Someone not logged in (`anon`) sees nothing.
-- The frontend talks to Supabase with the anon key plus your login session, so RLS applies.
-- The FastAPI backend uses the **service-role key**, which skips RLS entirely. So the backend must set `user_id` from `OWNER_USER_ID` on every insert, and the service-role key must never reach the frontend.
+- The frontend talks to Supabase with the publishable key plus your login session, so RLS applies.
+- The FastAPI backend connects to Postgres directly (`DATABASE_URL`, the `postgres` role), which skips RLS entirely. So the backend must set `user_id` from `OWNER_USER_ID` on every insert, and `DATABASE_URL` must never reach the frontend.
 
 ## Local check (Docker)
 

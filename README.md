@@ -17,7 +17,12 @@ docs/data-model.md  database schema (source of truth)
 docs/tasks.md       build order with done conditions
 docs/design/        approved UI (Stitch export, Tailwind theme, tokens)
 docs/receipts/      fake sample receipts for parser tests
+docs/api.md         API spec
+docs/deploy.md      account and hosting setup
+backend/            FastAPI app (uv, pytest, ruff)
+frontend/           React PWA (Vite, Tailwind)
+supabase/           SQL migrations, seed and checks
+render.yaml         backend hosting on Render
+.github/workflows/  CI: backend checks and frontend build
 .env.example        settings and secrets to fill in as .env
 ```
-
-`backend/`, `frontend/` and `supabase/` are created during the build.

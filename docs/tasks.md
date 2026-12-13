@@ -49,8 +49,8 @@ Status: done. Section 13 of `docs/api.md` maps every element of the five screens
 
 ## Step 3. Repo and project setup
 
-- [ ] `backend/`: FastAPI, Pydantic, uv, pytest, ruff; `app/` package with `main.py`, `config.py` (reads `.env`), `db.py`.
-- [ ] `frontend/`: React, Vite, TypeScript, Tailwind, `vite-plugin-pwa`; Tailwind theme from `docs/design/tokens.css` and `docs/design/tailwind-theme.js`.
+- [x] `backend/`: FastAPI, Pydantic, uv, pytest, ruff; `app/` package with `main.py`, `config.py` (reads `.env`), `db.py`.
+- [x] `frontend/`: React, Vite, TypeScript, Tailwind, `vite-plugin-pwa`; Tailwind theme from `docs/design/tokens.css` and `docs/design/tailwind-theme.js`.
 - [ ] Supabase project created; migration and seed applied.
 - [ ] `.env` filled from `.env.example` (never committed).
 - [ ] GitHub repo; Actions workflow that runs ruff and pytest on every push.
