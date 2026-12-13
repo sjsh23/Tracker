@@ -16,18 +16,20 @@ Done when: Gate 1 is decided (most spending by value arrives as email or SMS, or
 
 Files: `supabase/migrations/0001_initial_schema.sql`, `supabase/seed.sql`, `supabase/README.md`.
 
-- [ ] Use `gen_random_uuid()` for ids.
-- [ ] Create the ten tables from `docs/data-model.md` in dependency order: parsers, accounts, categories, budgets, raw_messages, transactions, merchant_rules, llm_requests, model_runs, insights.
-- [ ] Every table: `id`, `user_id` (default `auth.uid()`, FK `auth.users` on delete cascade), `created_at`.
-- [ ] `text` + `CHECK` lists for status columns; `amount_idr bigint > 0` plus `direction`.
-- [ ] Foreign keys with the delete rules in `docs/data-model.md`.
-- [ ] Unique constraints and the indexes listed in `docs/data-model.md`, plus an index on every remaining FK column.
-- [ ] `updated_at` trigger on `transactions`.
-- [ ] Row-level security on all tables, four policies each.
-- [ ] Seed file with the `:owner_id` placeholder, categories, this month's budgets and four accounts.
-- [ ] README: how to run it in the Supabase SQL editor and with `supabase db push`.
+- [x] Use `gen_random_uuid()` for ids.
+- [x] Create the ten tables from `docs/data-model.md` in dependency order: parsers, accounts, categories, budgets, raw_messages, transactions, merchant_rules, llm_requests, model_runs, insights.
+- [x] Every table: `id`, `user_id` (default `auth.uid()`, FK `auth.users` on delete cascade), `created_at`.
+- [x] `text` + `CHECK` lists for status columns; `amount_idr bigint > 0` plus `direction`.
+- [x] Foreign keys with the delete rules in `docs/data-model.md`.
+- [x] Unique constraints and the indexes listed in `docs/data-model.md`, plus an index on every remaining FK column.
+- [x] `updated_at` trigger on `transactions`.
+- [x] Row-level security on all tables, four policies each.
+- [x] Seed file with one `owner_id` variable at the top (a DO block, so it runs in the SQL editor too), categories, this month's budgets and four accounts.
+- [x] README: how to run it in the Supabase SQL editor and with `supabase db push`.
 
 Done when: both files run without errors on a fresh local Postgres (with a stand-in `auth` schema) and on the Supabase project, and a query as a second test user returns none of the owner's rows.
+
+Status: passes on local Postgres 16 in Docker (`supabase/checks/`). The Supabase project run waits for step 3, where the project is created.
 
 ## Step 2. API spec
 

@@ -177,7 +177,7 @@ Postgres does not index foreign keys on its own: also index every FK column not 
 
 ## Seed data (`supabase/seed.sql`)
 
-Seed rows need your Supabase Auth user id. Use one placeholder, `:owner_id`, set at the top of the file, and say so in a comment.
+Seed rows need your Supabase Auth user id. It is one `owner_id` variable at the top of the file's DO block (not a psql `:owner_id` variable, which the Supabase SQL editor cannot run), with a comment saying where to find the id.
 
 - Categories: Food & drinks, Groceries, Transport, Shopping, Bills, Others.
 - Budgets for the current month (sample values from the design): Food & drinks 1.800.000, Shopping 1.000.000, Bills 1.200.000, Transport 1.000.000, Others 1.000.000. Groceries has no budget yet.
