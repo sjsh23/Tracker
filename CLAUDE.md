@@ -4,7 +4,7 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 
 ## Read first
 
-- `docs/tasks.md`: the build order. Work on the first unticked step only.
+- `docs/tasks.md`: the build order. Work on the first unticked step only, with the two exceptions at the top of that file: step 0 is Josh's and runs in parallel, and step 7 may run before step 6 while the receipt audit is pending.
 - `docs/prd.md`: product requirements (goals, requirements F1 to F28, masking design, risks).
 - `docs/data-model.md`: the schema. It wins over `docs/prd.md` where they differ.
 - `docs/design/README.md`: the approved UI and its rules.

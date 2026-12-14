@@ -90,7 +90,7 @@ To see which one your project uses: open the JWKS URL. If it returns no keys, th
 | `role` | `"authenticated"` |
 | `sub` | `OWNER_USER_ID`; anything else is 403 |
 
-Library: PyJWT with `cryptography` (`PyJWKClient` for the key set). Neither is in the stack yet, so step 3 asks before adding them.
+Library: PyJWT with `cryptography` (`PyJWKClient` for the key set). Neither is in the stack yet, so step 5 (the first step with login) asks before adding them.
 
 **`/ingest`** uses a shared secret instead, sent by the Shortcuts:
 
@@ -778,7 +778,7 @@ All confirmed transactions in a date range (F21).
 
 ## 12. Insights (P2)
 
-Built in step 7; specified now so the Insights screen is covered.
+Built in step 8; specified now so the Insights screen is covered.
 
 ### `GET /insights?month=2026-12`
 

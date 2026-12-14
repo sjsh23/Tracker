@@ -44,7 +44,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
    ```
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
-4. Leave the Groq and masking values as they are for now (step 4 and 5 fill them in), and keep `LLM_ENABLED=false` until then.
+4. Leave the Groq and masking values as they are for now (step 4 fills them in), and keep `LLM_ENABLED=false` until then.
 5. Check the database from `backend/`:
    ```
    uv run python -m scripts.check_db
