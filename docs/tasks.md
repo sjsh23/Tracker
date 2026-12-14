@@ -75,7 +75,7 @@ Done when: `GET /health` and `GET /health/db` answer `ok` on the hosted backend 
 
 Status: done. Backend `https://tracker-neon-beta.vercel.app` (`/health` and `/health/db` ok, region `icn1`), frontend `https://tracker-lun6.vercel.app` ("Server online", `/review` loads), `check_db` OK through the transaction pooler.
 
-Known stale docs: `docs/prd.md` still names Render, Cloudflare Pages and a Singapore region, and its phase table and gates no longer match this build order. Josh refreshes it separately; until then `CLAUDE.md` wins.
+Known stale docs: `docs/prd.md` still names Render, Cloudflare Pages, Groq and a Singapore region, and its phase table and gates no longer match this build order. Josh refreshes it separately; until then `CLAUDE.md` wins.
 
 ## Step 4. Ingest pipeline (no receipts needed)
 
@@ -85,8 +85,8 @@ There are no sender parsers yet, so every message takes the masking and LLM path
   - a card number becomes `[CARD_1]` and the message continues to the LLM;
   - `blocked` only for an unrecognized run of 4 or more digits, or a known personal value that survives masking (one test each).
 - [ ] `POST /ingest`: rate limit, size, token, validation; replay check, save raw message, claim, duplicate check. Parser lookup through `parsers.sender_match` (no parsers yet, so every message goes to the LLM step).
-- [ ] Inline LLM step (no background task): masking, then Groq with an 8 s timeout; `llm_requests` log. Unit tests with a mocked Groq client: a timeout or error leaves the message `pending` with one attempt used; a good response saves `llm` drafts; `LLM_ENABLED=false` gives `failed`. No switch to force a timeout in production.
-- [ ] `sweep_stale(max_rows, budget_s)` helper: claims one row at a time with `claim_stale_raw_messages(1)`, and only while the row cap allows and at least the Groq timeout plus 2 s is left. Errors never fail the caller. Unit tests for the budget rule.
+- [ ] Inline LLM step (no background task): masking, then the LLM provider (Cloudflare Workers AI, OpenAI-compatible) with an 8 s timeout; `llm_requests` log. Unit tests with a mocked client: a timeout or error leaves the message `pending` with one attempt used; a good response saves `llm` drafts; `LLM_ENABLED=false` gives `failed`. No switch to force a timeout in production.
+- [ ] `sweep_stale(max_rows, budget_s)` helper: claims one row at a time with `claim_stale_raw_messages(1)`, and only while the row cap allows and at least the LLM timeout plus 2 s is left. Errors never fail the caller. Unit tests for the budget rule.
 - [ ] `/ingest` runs `sweep_stale` for 1 row after the new message is done, with what is left of a 20 s budget.
 - [ ] `GET /cron/sweep` (`Authorization: Bearer <CRON_SECRET>`, 20 rows, 45 s) and the `crons` entry in `backend/vercel.json` (`0 20 * * *`).
 

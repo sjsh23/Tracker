@@ -45,11 +45,28 @@ def test_secrets_and_personal_values_never_printed():
 
 
 def test_llm_enabled_needs_key_and_model(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY")
-    with pytest.raises(ValidationError, match="GROQ_API_KEY"):
+    monkeypatch.delenv("LLM_API_KEY")
+    with pytest.raises(ValidationError, match="LLM_API_KEY"):
         settings(llm_enabled=True)
     assert settings(llm_enabled=False).llm_enabled is False
 
 
 def test_cron_secret_never_printed():
     assert "fake-cron-secret" not in repr(settings()) + str(settings())
+
+
+def test_llm_settings_trimmed_and_secret():
+    s = settings(llm_base_url="https://example.com/v1/")
+    assert s.llm_base_url == "https://example.com/v1"
+    assert s.llm_json_mode == "json_object"
+    assert "fake-llm-key" not in repr(s) + str(s)
+    with pytest.raises(ValidationError):
+        settings(llm_json_mode="json_schema")
+
+
+def test_settings_errors_never_show_values(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY")
+    with pytest.raises(ValidationError) as exc:
+        settings(llm_enabled=True)
+    for secret in ("fake-db-password", "fake-ingest-token", "fake-cron-secret"):
+        assert secret not in str(exc.value)

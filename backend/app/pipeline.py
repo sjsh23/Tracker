@@ -2,7 +2,7 @@
 
 Everything runs inside the request: on Vercel nothing may run after the response
 (docs/api.md section 4). The raw message is committed before any parsing, and no
-transaction stays open during the Groq call.
+transaction stays open during the LLM call.
 """
 
 import logging
@@ -16,7 +16,7 @@ from psycopg.pq import TransactionStatus
 
 from app import repo
 from app.config import get_settings
-from app.llm import GROQ_TIMEOUT_S, DraftProvider, LlmUnavailable, to_drafts
+from app.llm import LLM_TIMEOUT_S, DraftProvider, LlmUnavailable, to_drafts
 from app.masking import mask
 from app.parsers import PARSERS, Message, ParsedTransaction
 from app.senders import best_match
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 Clock = Callable[[], float]
 
-# The sweep claims a row only if a full Groq call plus this margin still fits.
+# The sweep claims a row only if a full LLM call plus this margin still fits.
 SWEEP_MARGIN_S = 2
 
 
@@ -216,14 +216,14 @@ def sweep_stale(
 ) -> int:
     """Retry stale pending messages, one at a time, and return how many were processed.
 
-    A row is claimed only while the row cap allows and a full Groq call plus a
+    A row is claimed only while the row cap allows and a full LLM call plus a
     margin still fits before the deadline: a claim uses up one of the 3 attempts,
     so never claim what there is no time to finish. Errors are logged by type
     and never fail the caller.
     """
     processed = 0
     for _ in range(max_rows):
-        if deadline - clock() < GROQ_TIMEOUT_S + SWEEP_MARGIN_S:
+        if deadline - clock() < LLM_TIMEOUT_S + SWEEP_MARGIN_S:
             break
         try:
             row = repo.claim_one_stale(conn)

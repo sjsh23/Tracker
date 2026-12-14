@@ -22,6 +22,8 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",  # the shared .env also holds VITE_* and TZ
+        # A settings error must never print values (it would show secrets in logs).
+        hide_input_in_errors=True,
     )
 
     # Postgres through Supabase's transaction pooler, as the `postgres` role.
@@ -35,8 +37,13 @@ class Settings(BaseSettings):
     # Vercel Cron sends "Authorization: Bearer <CRON_SECRET>". Unset: /cron/sweep is always 401.
     cron_secret: SecretStr | None = None
 
-    groq_api_key: SecretStr | None = None
-    groq_model: str | None = None
+    # LLM parser: any OpenAI-compatible chat completions API (docs/api.md section 4).
+    # Cloudflare Workers AI: https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
+    llm_base_url: str | None = None
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None
+    # json_object: send response_format {"type": "json_object"}. off: prompt and validation only.
+    llm_json_mode: Literal["json_object", "off"] = "json_object"
     llm_enabled: bool = True
 
     # Personal values the masking step must always hide: kept out of repr.
@@ -60,16 +67,16 @@ class Settings(BaseSettings):
         # An origin never ends in "/", and CORS compares exactly.
         return [origin.rstrip("/") for origin in value]
 
-    @field_validator("supabase_url")
+    @field_validator("supabase_url", "llm_base_url")
     @classmethod
-    def strip_url_slash(cls, value: str) -> str:
-        return value.rstrip("/")
+    def strip_url_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
 
     @model_validator(mode="after")
     def llm_needs_key_and_model(self) -> "Settings":
         # Fail at startup, not on the first receipt.
-        if self.llm_enabled and not (self.groq_api_key and self.groq_model):
-            raise ValueError("LLM_ENABLED=true needs GROQ_API_KEY and GROQ_MODEL")
+        if self.llm_enabled and not (self.llm_base_url and self.llm_api_key and self.llm_model):
+            raise ValueError("LLM_ENABLED=true needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
         return self
 
 

@@ -38,7 +38,7 @@ DRAFT = {"transactions": [{"amount": "[AMOUNT_1]", "direction": "debit", "mercha
 
 
 class FakeProvider:
-    provider = "groq"
+    provider = "cloudflare"
     model = "fake-model"
 
     def __init__(self, answer: Any = DRAFT) -> None:
@@ -144,7 +144,7 @@ def test_every_row_belongs_to_the_owner(api, conn):
         assert [row["u"] for row in owners] == [OWNER]
 
 
-def test_groq_timeout_leaves_message_pending(api, conn):
+def test_llm_timeout_leaves_message_pending(api, conn):
     api.provider = FakeProvider(LlmUnavailable("ReadTimeout"))
     response = post(api)
     assert response.status_code == 202

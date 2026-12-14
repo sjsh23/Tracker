@@ -25,7 +25,7 @@ def fake(monkeypatch):
         return row
 
     def process(conn, row, provider):
-        state["now"] += 8  # each row takes a full Groq timeout
+        state["now"] += 8  # each row takes a full LLM timeout
         if row["id"] in state["fail"]:
             raise RuntimeError("boom")
         return "llm"
@@ -46,7 +46,7 @@ def test_stops_at_row_cap(fake):
     assert fake["claimed"] == [0, 1, 2]
 
 
-def test_needs_groq_timeout_plus_two_seconds_left(fake):
+def test_needs_llm_timeout_plus_two_seconds_left(fake):
     # 9.9 s left: less than 8 + 2, so nothing is claimed (a claim would burn an attempt).
     assert run(fake, max_rows=3, budget=9.9) == 0
     assert fake["claimed"] == []

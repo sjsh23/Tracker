@@ -153,7 +153,7 @@ Audit log of exactly what the LLM saw. The placeholder map is never stored.
 | Column | Type | Rules |
 | --- | --- | --- |
 | raw_message_id | uuid | not null; FK `raw_messages.id` on delete cascade |
-| provider | text | not null (for example `groq`) |
+| provider | text | not null (for example `cloudflare`) |
 | model | text | not null |
 | masked_text | text | not null |
 | response_json | jsonb | null when the call was blocked or failed |

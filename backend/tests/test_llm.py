@@ -1,4 +1,7 @@
-"""The Groq client and the output contract, with httpx.MockTransport (no network)."""
+"""The OpenAI-compatible LLM client and the output contract, with httpx.MockTransport.
+
+No network: every answer below is made up in the test.
+"""
 
 import json
 from datetime import datetime
@@ -6,15 +9,18 @@ from datetime import datetime
 import httpx
 import pytest
 
-from app.llm import GroqProvider, LlmUnavailable, to_drafts
+from app.llm import LlmUnavailable, OpenAICompatibleProvider, provider_name, to_drafts
 from app.timeutil import WIB
 
+CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/fake-account/ai/v1"
 MAPPING = {"[AMOUNT_1]": "Rp 189.000", "[BALANCE_1]": "Rp 4.120.500", "[NAME_1]": "SITI AMINAH"}
 RECEIVED = datetime(2026, 12, 12, 10, 22, tzinfo=WIB)
 
 
-def provider(handler) -> GroqProvider:
-    return GroqProvider("fake-key", "fake-model", transport=httpx.MockTransport(handler))
+def provider(handler, json_mode="json_object", base_url=CLOUDFLARE) -> OpenAICompatibleProvider:
+    return OpenAICompatibleProvider(
+        base_url, "fake-key", "@cf/fake/model", json_mode, transport=httpx.MockTransport(handler)
+    )
 
 
 def chat(content) -> httpx.Response:
@@ -26,15 +32,55 @@ def test_sends_masked_text_and_returns_json():
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
         seen["auth"] = request.headers["authorization"]
         seen["body"] = json.loads(request.content)
         return chat({"transactions": []})
 
     assert provider(handler).complete("Bayar [AMOUNT_1]") == {"transactions": []}
+    assert seen["url"] == CLOUDFLARE + "/chat/completions"
     assert seen["auth"] == "Bearer fake-key"
+    assert seen["body"]["model"] == "@cf/fake/model"
     assert seen["body"]["messages"][1]["content"] == "Bayar [AMOUNT_1]"
     assert seen["body"]["response_format"] == {"type": "json_object"}
     assert seen["body"]["temperature"] == 0
+
+
+def test_json_mode_off_sends_no_response_format_and_accepts_a_fence():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return chat('```json\n{"transactions": []}\n```')
+
+    assert provider(handler, json_mode="off").complete("x") == {"transactions": []}
+    assert "response_format" not in seen["body"]
+
+
+def test_content_already_parsed_as_an_object():
+    answer = httpx.Response(200, json={"choices": [{"message": {"content": {"transactions": []}}}]})
+    assert provider(lambda r: answer).complete("x") == {"transactions": []}
+
+
+@pytest.mark.parametrize(
+    ("base_url", "name"),
+    [
+        (CLOUDFLARE, "cloudflare"),
+        ("https://llm.example.com/v1", "llm.example.com"),
+    ],
+)
+def test_provider_name_from_host(base_url, name):
+    assert provider_name(base_url) == name
+    assert provider(lambda r: chat({}), base_url=base_url).provider == name
+
+
+NOT_MET = "JSON Mode couldn't be met"
+
+
+def cloudflare_error(code: int) -> httpx.Response:
+    return httpx.Response(
+        429, json={"success": False, "errors": [{"code": code, "message": "limit"}]}
+    )
 
 
 @pytest.mark.parametrize(
@@ -43,6 +89,15 @@ def test_sends_masked_text_and_returns_json():
         (lambda r: (_ for _ in ()).throw(httpx.ReadTimeout("slow", request=r)), "ReadTimeout"),
         (lambda r: (_ for _ in ()).throw(httpx.ConnectError("down", request=r)), "ConnectError"),
         (lambda r: httpx.Response(429), "http_429"),
+        (lambda r: cloudflare_error(3036), "daily_limit"),
+        (lambda r: cloudflare_error(3040), "http_429"),
+        (
+            lambda r: httpx.Response(
+                400, json={"errors": [{"message": "JSON Mode couldn't be met"}]}
+            ),
+            "http_400",
+        ),
+        (lambda r: httpx.Response(200, json={"success": False, "errors": []}), "bad_json"),
         (lambda r: httpx.Response(500), "http_500"),
         (lambda r: chat("not json"), "bad_json"),
         (lambda r: chat("[1, 2]"), "bad_json"),

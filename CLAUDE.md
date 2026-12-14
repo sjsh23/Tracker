@@ -16,7 +16,7 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 | Capture | iOS Shortcuts: Email and Message triggers, Back Tap for screenshots (P1) |
 | Backend | Python 3.12, FastAPI, Pydantic, uv, pytest, ruff (`backend/`) |
 | Database and auth | Supabase: Postgres, Auth, row-level security (`supabase/`) |
-| LLM parser | Groq free tier, JSON output, masked text only |
+| LLM parser | Any OpenAI-compatible chat API, set by `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Now Cloudflare Workers AI free plan, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, JSON output, masked text only |
 | Frontend | React, Vite, TypeScript, Tailwind, vite-plugin-pwa (`frontend/`) |
 | Hosting | Vercel Hobby, two projects from this repo: `backend/` (FastAPI preset, `backend/vercel.json`, function region `icn1` Seoul, next to Supabase) and `frontend/` (Vite preset, `frontend/vercel.json`). See `docs/deploy.md` |
 | ML (P2) | scikit-learn, statsmodels, PuLP, nightly job |
@@ -29,10 +29,10 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 - `raw_messages.parser_id` is a foreign key to `parsers`; `insights.transaction_id` is an optional link to one transaction.
 - The backend connects to Postgres directly with psycopg (`DATABASE_URL`, the `postgres` role through Supabase's transaction pooler, port 6543) and writes plain SQL. That role bypasses row-level security, so the backend sets `user_id` from `OWNER_USER_ID` on every insert and never lets a request choose it. The pool is synchronous (endpoints that use it are plain `def`), holds at most 2 connections per instance, and opens on first use.
 - Transaction pooler rules: no server-side prepared statements (`prepare_threshold=None`), no plain `SET` (use `SET LOCAL` inside a transaction), no `LISTEN`, no session advisory locks, no temp tables across transactions.
-- Vercel runs the backend as functions: nothing may run after the response is sent (no FastAPI background tasks). `/ingest` runs regex, masking and Groq inline, with an 8 s Groq timeout; a failed Groq call leaves the message `pending` for the sweeper.
+- Vercel runs the backend as functions: nothing may run after the response is sent (no FastAPI background tasks). `/ingest` runs regex, masking and the LLM call inline, with an 8 s LLM timeout; a failed LLM call (including Cloudflare's daily limit, HTTP 429) leaves the message `pending` for the sweeper.
 - The retry sweeper is one helper, `sweep_stale`, run after the new message in `/ingest` (1 row), from `POST /sweep` (the Review screen, 3 rows) and from a daily Vercel Cron (`GET /cron/sweep`, `CRON_SECRET`). Hobby cron runs at most once a day. GETs never sweep.
 - The `/ingest` rate limit is in memory, so on Vercel it is per instance and resets on a cold start. The token is the real guard.
-- Vercel functions run in UTC and `TZ` is not set there: always convert to Asia/Jakarta explicitly (`zoneinfo` in Python, `at time zone 'Asia/Jakarta'` in SQL), never rely on the server's local time.
+- Vercel functions run in UTC and `TZ` is not set there: always convert to Asia/Jakarta explicitly (`WIB` from `app/timeutil.py` in Python, `at time zone 'Asia/Jakarta'` in SQL), never rely on the server's local time.
 - Cold starts on Vercel take seconds; the PWA shows "Waking the server" meanwhile. `GET /health/db` checks the database connection after a deploy.
 - Supabase keys are the new publishable key (frontend, and the `apikey` header); the legacy anon and service_role keys are not used. The backend needs no secret key.
 - Tailwind is 3.4, because `docs/design/tailwind-theme.js` is a v3 config. Fonts come from `@fontsource` (bundled, work offline).

@@ -21,7 +21,7 @@ Each connection is checked before use, because one kept through a freeze may be 
 
 Connections are in autocommit mode: each statement commits on its own, and a
 block that must be atomic runs inside `with conn.transaction():`. That keeps no
-transaction open by accident, for example during a Groq call.
+transaction open by accident, for example during an LLM call.
 
 The pool is synchronous on purpose: endpoints that use it are plain `def`
 functions, which FastAPI runs in its thread pool. (Async psycopg cannot run on

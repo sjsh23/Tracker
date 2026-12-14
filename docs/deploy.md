@@ -45,7 +45,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
    ```
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
-4. Leave the Groq and masking values as they are for now (step 4 fills them in), and keep `LLM_ENABLED=false` until then.
+4. Leave the LLM and masking values as they are for now (step 4 fills them in), and keep `LLM_ENABLED=false` until then.
 5. Check the database from `backend/`:
    ```
    uv run python -m scripts.check_db
@@ -123,44 +123,65 @@ Send Claude the two Vercel URLs, the `/health/db` result and the `check_db` outp
 
 Proves the hosted `/ingest` path end to end with a fake message, and that the daily cron endpoint is protected. Run the commands in Git Bash.
 
-1. **Groq.** console.groq.com > API Keys > create a key. Under the data controls settings, check whether Zero Data Retention can be turned on for your plan, and turn it on if it can (`docs/prd.md` open question).
-2. **Backend environment variables** (Vercel backend project > Settings > Environment Variables, Production, type Secret):
+1. **Cloudflare Workers AI** (free plan, no card).
+   1. dash.cloudflare.com > sign up or log in > **AI** > **Workers AI** > **Use REST API**.
+   2. Copy the **Account ID**.
+   3. **Create a Workers AI API Token** > Create API Token > copy it (it is shown once). It has the Workers AI Read and Edit permissions.
+   4. Read Cloudflare's Workers AI privacy terms once: only masked text is ever sent, but it is worth knowing what they keep.
+
+   The free plan gives 10,000 neurons a day, reset at 00:00 UTC (07:00 in Jakarta). One message costs about 37 neurons with the model below, so about 250 a day.
+2. **Check it from your laptop.** In your local `.env`:
+   ```
+   LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
+   LLM_API_KEY=<the token>
+   LLM_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+   LLM_JSON_MODE=json_object
+   LLM_ENABLED=true
+   ```
+   Then from `backend/`:
+   ```
+   uv run python -m scripts.check_llm
+   ```
+   It sends one fake, already masked message and should end with `OK` (one debit of 189000) in a few seconds. This is the live proof that JSON mode works with the model. If it fails with `http_400`, set `LLM_JSON_MODE=off` and run it again; the prompt and the answer check work without JSON mode too.
+3. **Backend environment variables** (Vercel backend project > Settings > Environment Variables, Production, type Secret):
 
    | Key | Value |
    | --- | --- |
-   | `GROQ_API_KEY` | The key from step 1 |
-   | `GROQ_MODEL` | `openai/gpt-oss-20b` (a production model with JSON mode; check console.groq.com/docs/models if it is gone) |
+   | `LLM_BASE_URL` | `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` |
+   | `LLM_API_KEY` | The token from step 1 |
+   | `LLM_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
+   | `LLM_JSON_MODE` | What worked in step 2 (`json_object` or `off`) |
    | `LLM_ENABLED` | `true` |
    | `MASK_NAMES` | Your name as receipts write it, comma separated (for example `YOUR NAME,Y NAME`) |
    | `MASK_NUMBERS` | Your account and card numbers, digits only, comma separated |
 
-   `CRON_SECRET` is already set from part 4. Then Deployments > latest > **Redeploy**. With `LLM_ENABLED=true` and no key or model, the backend refuses to start: `/health` then fails, which is the signal.
-3. **Cron job.** Settings > Cron Jobs should list `/cron/sweep`, daily at 20:00 UTC (03:00 in Jakarta).
-4. **Test account.** A draft needs an account that matches the sender. In the Supabase SQL editor (your User UID in place of the zeros):
+   `CRON_SECRET` is already set from part 4. Then Deployments > latest > **Redeploy**. With `LLM_ENABLED=true` and any `LLM_*` value missing, the backend refuses to start: `/health` then fails, which is the signal.
+4. **Cron job.** Settings > Cron Jobs should list `/cron/sweep`, daily at 20:00 UTC (03:00 in Jakarta).
+5. **Test account.** A draft needs an account that matches the sender. In the Supabase SQL editor (your User UID in place of the zeros):
    ```sql
    insert into public.accounts (user_id, name, type, sender_match)
    values ('00000000-0000-0000-0000-000000000000', 'Test', 'bank', 'test.example.com');
    ```
-5. **Send a fake message**, with your `INGEST_TOKEN`:
+6. **Send a fake message**, with your `INGEST_TOKEN`:
    ```bash
    API=https://tracker-neon-beta.vercel.app
    curl -s -X POST "$API/ingest" \
      -H "X-Ingest-Token: <INGEST_TOKEN>" -H "Content-Type: application/json" \
      -d '{"source":"email","sender":"bank@test.example.com","subject":"Notifikasi Transaksi","body":"Pembayaran Rp 189.000 ke TOKO CONTOH berhasil dari rek 9876543210. Saldo Rp 4.120.500. Ref 88812345"}'
    ```
-   Expect `"status":"llm"` and one transaction of `189000`, `debit`, merchant `TOKO CONTOH`, status `review`. `"status":"pending"` means the Groq call failed (key, model or Groq itself); `"failed"` means the account or `LLM_ENABLED` is not set up.
-6. **Check what the LLM saw**, in the SQL editor:
+   Expect `"status":"llm"` and one transaction of `189000`, `debit`, merchant `TOKO CONTOH`, status `review`. `"status":"pending"` means the LLM call failed (token, model, the daily free limit, or Cloudflare itself; `check_llm` shows which); `"failed"` means the account or `LLM_ENABLED` is not set up.
+7. **Check what the LLM saw**, in the SQL editor:
    ```sql
    select masked_text, mask_check, response_json
    from public.llm_requests order by created_at desc limit 1;
    ```
    `masked_text` must show only placeholders (`[AMOUNT_1]`, `[ACCOUNT_1]`, `[BALANCE_1]`, `[REF_1]`), none of the numbers.
-7. **Cron endpoint**:
+8. **Cron endpoint**:
    ```bash
    curl -s -o /dev/null -w "%{http_code}\n" "$API/cron/sweep"                                       # 401
    curl -s -H "Authorization: Bearer <CRON_SECRET>" "$API/cron/sweep"                               # {"processed":0}
    ```
-8. **Clean up** the test rows:
+9. **Clean up** the test rows:
    ```sql
    delete from public.transactions
    where account_id = (select id from public.accounts where name = 'Test');

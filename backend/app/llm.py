@@ -1,10 +1,12 @@
 """The LLM step: masked text in, draft transactions out.
 
-The provider sits behind one small interface (`DraftProvider`) so Groq can be
-swapped (docs/prd.md risks). It only ever receives masked text. Any failure
-(timeout, network error, HTTP 429 or 5xx, output that does not fit the contract)
-raises `LlmUnavailable`; the pipeline then leaves the message `pending` for the
-sweeper. Logs carry exception class names only, never message text.
+Any OpenAI-compatible chat completions API works, set by LLM_BASE_URL, LLM_API_KEY
+and LLM_MODEL (now Cloudflare Workers AI). The provider sits behind one small
+interface (`DraftProvider`), so it can be swapped (docs/prd.md risks). It only
+ever receives masked text. Any failure (timeout, network error, HTTP 429 such as
+Cloudflare's daily limit, 5xx, output that does not fit the contract) raises
+`LlmUnavailable`; the pipeline then leaves the message `pending` for the sweeper.
+Logs carry reasons and exception class names only, never message text.
 """
 
 import json
@@ -13,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -21,12 +24,13 @@ from app.config import get_settings
 from app.masking import parse_idr, unmask
 from app.timeutil import WIB
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # Worst case about 8 s: connect 2 + write 1 + read 5. The sweep budget rule uses this.
-GROQ_TIMEOUT_S = 8
+LLM_TIMEOUT_S = 8
 _TIMEOUT = httpx.Timeout(connect=2.0, write=1.0, read=5.0, pool=1.0)
 MAX_ITEMS = 10
 MERCHANT_MAX = 200
+# Cloudflare Workers AI error code for "daily free allocation used up" (HTTP 429).
+CLOUDFLARE_DAILY_LIMIT = 3036
 
 SYSTEM_PROMPT = """\
 You read one Indonesian bank or e-wallet notification and extract the money movements in it.
@@ -68,11 +72,28 @@ class DraftProvider(Protocol):
         ...
 
 
-class GroqProvider:
-    provider = "groq"
+_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 
-    def __init__(self, api_key: str, model: str, transport: httpx.BaseTransport | None = None):
+
+def provider_name(base_url: str) -> str:
+    """The `llm_requests.provider` value, from the API host."""
+    host = (urlsplit(base_url).hostname or base_url).lower()
+    return "cloudflare" if host == "api.cloudflare.com" else host
+
+
+class OpenAICompatibleProvider:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        json_mode: str = "json_object",
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.provider = provider_name(base_url)
         self.model = model
+        self._url = base_url.rstrip("/") + "/chat/completions"
+        self._json_mode = json_mode
         self._client = httpx.Client(
             timeout=_TIMEOUT,
             transport=transport,
@@ -80,42 +101,71 @@ class GroqProvider:
         )
 
     def complete(self, masked_text: str) -> dict[str, Any]:
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": masked_text},
             ],
-            "response_format": {"type": "json_object"},
             "temperature": 0,
             "max_tokens": 600,
         }
+        if self._json_mode == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         try:
-            response = self._client.post(GROQ_URL, json=payload)
+            response = self._client.post(self._url, json=payload)
         except httpx.HTTPError as exc:
             raise LlmUnavailable(type(exc).__name__) from None
         if response.status_code != 200:
-            raise LlmUnavailable(f"http_{response.status_code}")
+            raise LlmUnavailable(_error_reason(response))
         try:
-            content = response.json()["choices"][0]["message"]["content"]
-            result = json.loads(content)
-        except (ValueError, KeyError, IndexError, TypeError):
+            body = response.json()
+            if body.get("success") is False:
+                raise LlmUnavailable("bad_json")
+            content = body["choices"][0]["message"]["content"]
+            result = content if isinstance(content, dict) else _json_from_text(content)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise LlmUnavailable("bad_json") from None
         if not isinstance(result, dict):
             raise LlmUnavailable("bad_json")
         return result
 
 
+def _json_from_text(content: str) -> Any:
+    """Parse the model's text as JSON, allowing a ```json fence around it (prompt-only mode)."""
+    fenced = _FENCE.match(content)
+    return json.loads(fenced.group(1) if fenced else content)
+
+
+def _error_reason(response: httpx.Response) -> str:
+    """Log reason for a non-200 answer. Cloudflare's daily limit gets its own name."""
+    if response.status_code == 429:
+        try:
+            errors = response.json().get("errors") or []
+            codes = {e.get("code") for e in errors if isinstance(e, dict)}
+        except (ValueError, AttributeError):
+            codes = set()
+        if CLOUDFLARE_DAILY_LIMIT in codes:
+            return "daily_limit"
+    return f"http_{response.status_code}"
+
+
 @lru_cache
-def _groq() -> GroqProvider:
+def _provider() -> OpenAICompatibleProvider:
     settings = get_settings()
-    assert settings.groq_api_key and settings.groq_model  # checked in Settings
-    return GroqProvider(settings.groq_api_key.get_secret_value(), settings.groq_model)
+    # All three are required when LLM_ENABLED=true (checked in Settings).
+    assert settings.llm_base_url and settings.llm_api_key and settings.llm_model
+    return OpenAICompatibleProvider(
+        settings.llm_base_url,
+        settings.llm_api_key.get_secret_value(),
+        settings.llm_model,
+        settings.llm_json_mode,
+    )
 
 
 def get_provider() -> DraftProvider | None:
     """FastAPI dependency: the LLM provider, or None when LLM_ENABLED=false."""
-    return _groq() if get_settings().llm_enabled else None
+    return _provider() if get_settings().llm_enabled else None
 
 
 # ---------------------------------------------------------------------------

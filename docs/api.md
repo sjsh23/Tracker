@@ -181,12 +181,12 @@ Everything below runs inside the request: on Vercel nothing may run after the re
 5. **No regex match**: the LLM step runs inline:
    - `LLM_ENABLED=false`, or no account matches the sender: message `failed` (it shows in review, where you fill in the fields). Nothing is sent.
    - Mask the text. If the fail-closed check finds a surviving run of 4 or more digits or a known personal value, log an `llm_requests` row with `mask_check = "blocked"` and no response, and set the message to `failed`. Nothing is sent.
-   - Otherwise send the masked text (subject and body) to Groq with a short timeout (about 8 s: connect 2, write 1, read 5), log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`, the account from the sender and the category from merchant rules. Message status: `llm`.
-   - Timeout, network error, Groq 429 or 5xx, or output that does not fit the contract below: log the `llm_requests` row (with the model's answer, if there was one) and **leave the message `pending`**. Its attempt is used, so the sweeper retries it after 10 minutes; after 3 attempts it becomes `failed`.
+   - Otherwise send the masked text (subject and body) to the LLM provider (Cloudflare Workers AI, see `LLM_*` in `.env.example`) with a short timeout (about 8 s: connect 2, write 1, read 5), log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`, the account from the sender and the category from merchant rules. Message status: `llm`.
+   - Timeout, network error, HTTP 429 (including Cloudflare's daily free limit, error code 3036, which resets at 00:00 UTC) or 5xx, any other error answer (such as "JSON Mode couldn't be met"), or output that does not fit the contract below: log the `llm_requests` row (with the model's answer, if there was one) and **leave the message `pending`**. Its attempt is used, so the sweeper retries it after 10 minutes; after 3 attempts it becomes `failed`.
    - A valid answer with no transactions (`{"transactions": []}`, for example a promotion or a one-time code): log it, message `failed`.
    - An LLM draft is never `confirmed` on its own.
 
-**LLM contract.** Groq chat completions with `response_format: {"type": "json_object"}` and temperature 0. The system prompt (`backend/app/llm.py`) asks for exactly:
+**LLM contract.** Any OpenAI-compatible chat completions API: `POST {LLM_BASE_URL}/chat/completions` with `Authorization: Bearer {LLM_API_KEY}`, model `LLM_MODEL`, temperature 0. With `LLM_JSON_MODE=json_object` (the default) the request adds `response_format: {"type": "json_object"}`; with `off` it relies on the prompt alone (a ```` ```json ```` fence around the answer is tolerated). Either way the answer is checked against the table below. `llm_requests.provider` is `cloudflare` for `api.cloudflare.com`, otherwise the API host. The system prompt (`backend/app/llm.py`) asks for exactly:
 
 ```json
 {"transactions": [{"amount": "[AMOUNT_1]", "direction": "debit", "merchant": "SHOPEE ID", "occurred_at": "2026-12-12T10:22"}]}
@@ -201,7 +201,7 @@ Everything below runs inside the request: on Vercel nothing may run after the re
 | `occurred_at` | `YYYY-MM-DDTHH:MM`, `YYYY-MM-DD` or `null`, read as Jakarta time. Missing, unreadable, more than 31 days before or 1 day after arrival: `received_at` is used. A date alone on the arrival day keeps the arrival time |
 6. **Opportunistic sweep**: only now, with the new message done, the request runs the sweep helper (below) for at most 1 row, with what is left of a 20 s request budget. A stuck old message never delays the new one or the Shortcut's reply.
 
-**Retry sweeper.** A message can stay `pending` when the Groq call failed or the function was stopped mid-parse. There is no always-on process on Vercel, so one helper, `sweep_stale(max_rows, budget_s)`, runs from three places:
+**Retry sweeper.** A message can stay `pending` when the LLM call failed or the function was stopped mid-parse. There is no always-on process on Vercel, so one helper, `sweep_stale(max_rows, budget_s)`, runs from three places:
 
 | Caller | Rows | Budget |
 | --- | --- | --- |
@@ -213,7 +213,7 @@ The helper:
 
 1. claims **one** row with `claim_stale_raw_messages(1)`, which first sets `failed` on pending messages that already used 3 attempts (they show in review), then claims the oldest pending message whose last attempt (or arrival, if never attempted) is more than 10 minutes old, adding one to `parse_attempts`;
 2. parses it exactly as `/ingest` steps 4 and 5 would;
-3. claims the next row only if the row cap allows it **and** at least the Groq timeout plus 2 s (10 s) is left in the budget. This rule is inside the helper, so every caller follows it. A row is never claimed unless there is time to finish it, since a claim uses up one of the 3 attempts.
+3. claims the next row only if the row cap allows it **and** at least the LLM timeout plus 2 s (10 s) is left in the budget. This rule is inside the helper, so every caller follows it. A row is never claimed unless there is time to finish it, since a claim uses up one of the 3 attempts.
 
 Errors in the sweep are caught and logged without any message text; a sweep never fails the request that runs it. The helper returns the number of rows it processed.
 
@@ -245,7 +245,7 @@ Both claim functions are single atomic `UPDATE ... RETURNING` statements, so two
 
 `201` LLM drafts: the same shape with `"status": "llm"` and drafts with `"status": "review"`, `"source": "llm"`.
 
-`202` saved, nothing created: `"status": "failed"` (it waits in review) or `"status": "pending"` (the Groq call failed; the sweeper retries it):
+`202` saved, nothing created: `"status": "failed"` (it waits in review) or `"status": "pending"` (the LLM call failed; the sweeper retries it):
 
 ```json
 {
@@ -519,8 +519,8 @@ An `llm_draft` can also have `duplicate_of` set; the card then shows both.
         }
       ],
       "llm": {
-        "provider": "groq",
-        "model": "example-model",
+        "provider": "cloudflare",
+        "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
         "mask_check": "passed",
         "masked_text": "Pembayaran [AMOUNT_1] ke SHOPEE ID berhasil dari rek [ACCOUNT_1]. Saldo [BALANCE_1]. Ref [REF_1]",
         "masked_count": 4
