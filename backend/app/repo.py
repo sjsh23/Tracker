@@ -110,7 +110,7 @@ def parser_name(conn: Conn, parser_id: UUID) -> str | None:
 
 def accounts_with_sender(conn: Conn) -> list[Row]:
     return conn.execute(
-        "select id, name, sender_match from public.accounts "
+        "select id, name, type, sender_match from public.accounts "
         "where user_id = %s and sender_match is not null",
         (_owner(),),
     ).fetchall()

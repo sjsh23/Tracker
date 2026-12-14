@@ -23,7 +23,7 @@ The contract between the PWA, the iOS Shortcuts and the FastAPI backend. The sch
 - **Timestamps**: ISO 8601 with an offset. Responses always use Jakarta time (`+07:00`). Requests may use any offset; a timestamp without one is rejected (422).
 - **Dates and months**: dates are `YYYY-MM-DD`, months are `YYYY-MM`. A month runs from its first to its last day in Asia/Jakarta. Where `month` is optional it defaults to the current Jakarta month.
 - **Embedded objects**: transactions embed `account` and `category` (id, name), so lists need no extra lookups.
-- **Pagination**: list endpoints that can grow take `limit` (default 50, max 200) and `cursor`. The response has `next_cursor`, which is `null` on the last page. A cursor is opaque: pass it back unchanged.
+- **Pagination**: list endpoints that can grow take `limit` (default 50, max 200) and `cursor`. The response has `next_cursor`, which is `null` on the last page. A cursor is opaque: pass it back unchanged. (Inside it is the last row's `occurred_at` and `id`, base64 encoded, for keyset paging, so new rows never shift a page. A cursor the server did not make is 400.)
 - **Source labels**: the UI shows `source` as `regex` "Auto", `llm` "LLM", `manual` "Manual".
 
 ### Errors
@@ -53,6 +53,7 @@ Every error has the same shape:
 | 422 | `validation_error` | Field values break a rule |
 | 429 | `rate_limited` | `/ingest` over 30 requests per minute; see `Retry-After` |
 | 500 | `internal_error` | Bug. The raw message is already saved, so nothing is lost |
+| 503 | `auth_unavailable` | `auth_server` mode only: the Supabase login service could not be reached |
 
 ## 2. Auth
 
@@ -569,10 +570,10 @@ Fields worth explaining:
 - `llm`: the latest `llm_requests` row for the message, or `null`. `masked_text` is exactly what the LLM received (the PWA highlights the `[TYPE_N]` placeholders). `masked_count` is the number of distinct placeholders ("with 4 values masked"). The placeholder map is never stored, so it is never returned.
 - `duplicate_of`: computed when read, with the same rule as `/ingest` step 4. `source` is the existing transaction's raw message source (`"manual"` if it has none). `seconds_apart` is the gap between the two `occurred_at` values, or between the two messages' `received_at` when both are present.
 - `body`: the original text, for `failed` items only, so you can fill the fields in yourself. It goes only to you, over your authenticated session; it never goes to the LLM.
-- `failure_reason` (for `failed` only, worked out when read):
+- `failure_reason` (for `failed` only, worked out when read; the first that applies wins):
   - `mask_blocked`: the fail-closed check stopped it;
-  - `llm_failed`: the call was made but returned nothing usable;
   - `retries_exhausted`: 3 attempts used;
+  - `llm_failed`: the call was made but returned nothing usable;
   - `not_parsed`: anything else.
 
 The queue stays small, so it is not paginated (capped at 100 items).
@@ -634,7 +635,7 @@ Response `200`:
 
 ## 8. Categories, merchant rules and accounts
 
-No design screen yet; the Home screen's settings button leads to them. All are small lists, not paginated.
+No design screen yet; the Home screen's settings button leads to them. All are small lists, not paginated. Until step 7 only the `GET` lists exist (step 5 needs them for the Add and Review screens); creating, editing and deleting come with the setup screens.
 
 ### Categories
 
@@ -678,6 +679,8 @@ Object: `{"id", "name", "type", "sender_match", "created_at"}`. `type` is `bank`
 One budget per category per month (F17).
 
 **Carry forward**: when a month up to the current one has no budget rows, the first read (here or on the dashboard) copies the rows of the latest earlier month that has any. It runs once per month: the unique key `(user_id, category_id, month)` and `on conflict do nothing` stop doubles even if two reads race. Future months are never filled automatically; set them with `PUT`. If you delete every budget in the current month, the next read copies them again: to drop one category's budget, delete just that row.
+
+This is the one write a `GET` does (here and on `GET /dashboard`), on purpose: it copies once, and the unique key with `on conflict do nothing` makes it idempotent and safe under concurrent reads. It is not a bug to "fix" by moving it to a `POST`: a month's budgets should simply be there when the month is first looked at.
 
 ### `GET /budgets?month=2026-12`
 

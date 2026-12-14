@@ -96,12 +96,34 @@ Status: done. Hosted check on 14 December 2026 (`docs/deploy.md` part 7): a fake
 
 ## Step 5. App screens, P0 (no receipts needed)
 
-- [ ] App shell: router with the five tabs (Home, Activity, Add, Review, Insights) and the floating tab bar from `docs/design/`; Review badge from `GET /dashboard`; bottom safe area for the installed PWA (`viewport-fit=cover`, `env(safe-area-inset-bottom)`). Insights is a placeholder screen until step 8.
-- [ ] Login (supabase-js) and the backend's session check.
-- [ ] Review queue API and screen (shows "What the LLM saw").
-- [ ] `POST /sweep` (session auth, 3 rows, 30 s). The Review screen calls it in the background after the list loads and reloads the list if anything was processed.
-- [ ] Transactions screen with search and filters; manual Add screen.
+Built in three parts, one session each, each with its own checks and commit. Step 5's "Done when" is checked at the end of 5c.
+
+### 5a. Backend API for the P0 screens
+
+- [ ] Login check on every app endpoint (`app/auth.py`): `jwks` mode with PyJWT, `auth_server` mode as a fallback (`docs/api.md` section 2).
+- [ ] `GET /accounts`, `GET /categories`, `GET /categories/suggest`.
+- [ ] `GET /dashboard`, with budget carry forward.
+- [ ] Transactions: list (filters, search, pages, day totals, transfer pairs), get, create, update, delete, with `save_rule`.
+- [ ] Review queue: list (`duplicate_of`, `failure_reason`), confirm, discard, keep one, keep both.
+- [ ] `POST /sweep` (session auth, 3 rows, 30 s).
+
+Done when: the backend checks pass (database tests included); on the hosted backend, a real session token gets 200 from `/dashboard` and `/review`, and no token gets 401 (`docs/deploy.md` part 8).
+
+Status: code and tests done (203 tests, 37 of them against Postgres). Waiting for the hosted check in `docs/deploy.md` part 8.
+
+### 5b. Frontend shell, login, Home, Activity
+
+- [ ] App shell: router (react-router) with the five tabs (Home, Activity, Add, Review, Insights) and the floating tab bar from `docs/design/`; Review badge from `GET /dashboard`; bottom safe area for the installed PWA (`viewport-fit=cover`, `env(safe-area-inset-bottom)`). Insights is a placeholder screen until step 8.
+- [ ] Login with supabase-js; the API client sends the session token.
 - [ ] Home dashboard.
+- [ ] Activity: search as you type, filters, pages, edit and delete.
+
+Done when: on the hosted frontend you log in, see the live dashboard and activity, and move between all five tabs.
+
+### 5c. Add, Review, PWA install
+
+- [ ] Add screen, with the category suggestion and the "Next time..." rule hint.
+- [ ] Review screen: "What the LLM saw" with placeholders highlighted; confirm, discard, keep one, keep both. It calls `POST /sweep` in the background after the list loads and reloads the list if anything was processed.
 - [ ] PWA install on iPhone (manifest, icons, Add to Home Screen).
 
 Done when: on the installed PWA on the iPhone, you log in, move between all five tabs, add a manual expense, and confirm an LLM draft that came from a `curl` test message; both show on Home and Activity. No real receipt needed (daily use is Gate 3, in step 6).
@@ -111,6 +133,7 @@ Done when: on the installed PWA on the iPhone, you log in, move between all five
 Starts when `docs/receipt-audit.md` exists and Gate 1 is decided (step 0). Until then, see the order rule at the top.
 
 - [ ] Masking tests run again on the audit receipts in `docs/receipts/`.
+- [ ] Set each real account's `sender_match` from the audit (SQL in `docs/deploy.md`, since the setup screens are in step 7).
 - [ ] `app/parsers/<sender>.py` for every sender from the audit, each with unit tests from at least 5 samples (fake values) including refunds, top-ups and transfers.
 - [ ] One iOS Shortcut per sender (Email and Message automations), documented in `docs/shortcuts.md`.
 - [ ] If Gate 1 failed: the Back Tap screenshot flow (from step 7) moves here as the main way in.
@@ -122,6 +145,7 @@ Done when:
 
 ## Step 7. Improve, P1
 
+- [ ] Setup screens and endpoints: edit categories, merchant rules and accounts (`docs/api.md` section 8); the Home settings button leads there.
 - [ ] Budgets screen.
 - [ ] Transfers (mark, undo, fee row).
 - [ ] CSV export.

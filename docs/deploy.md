@@ -13,6 +13,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
 | 5. Vercel frontend | Frontend at `https://<frontend>.vercel.app` |
 | 6. Connect them | The hosted Home shows "Server online" |
 | 7. Ingest check (step 4) | A test message becomes an LLM draft on the hosted backend |
+| 8. App API check (step 5a) | Your login works against the hosted API; sign-ups are off |
 
 ## 1. Supabase
 
@@ -190,3 +191,37 @@ Proves the hosted `/ingest` path end to end with a fake message, and that the da
    ```
 
 Send Claude the `/ingest` response (amounts are fake, so it is safe to paste) and the two cron results; step 4 of `docs/tasks.md` is then ticked.
+
+## 8. App API check (step 5a)
+
+Proves that the hosted app endpoints accept your Supabase login and refuse everyone else. Needs the step 5a commit deployed on Vercel. Run the commands in Git Bash.
+
+1. **Turn off sign-ups.** Supabase dashboard > **Authentication** > **Sign In / Providers** (on some dashboards: Authentication > Settings) > turn off **Allow new users to sign up** > Save. The publishable key and project URL are in the frontend bundle, so anyone could otherwise create an account. The backend would answer 403 to such an account (it is not `OWNER_USER_ID`), but there is no reason to let it exist. Your own user and the test user from part 1 keep working.
+2. **Get a session token** for your own user. `read -s` keeps the password off the screen and out of bash history, and `printf` (a shell builtin) passes it to `curl` on standard input, so it never shows in the process list either:
+   ```bash
+   API=https://tracker-neon-beta.vercel.app
+   SUPABASE_URL=https://<ref>.supabase.co
+   KEY=<SUPABASE_PUBLISHABLE_KEY>
+   read -r -p "Email: " EMAIL
+   read -r -s -p "Password: " PASSWORD; echo
+   TOKEN=$(printf '{"email":"%s","password":"%s"}' "$EMAIL" "$PASSWORD" \
+     | curl -s -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+         -H "apikey: $KEY" -H "Content-Type: application/json" -d @- \
+     | python -c "import json,sys; print(json.load(sys.stdin).get('access_token', ''))")
+   unset PASSWORD
+   [ -n "$TOKEN" ] && echo "got a token" || echo "login failed"
+   ```
+   (A password containing `"` or `\` needs escaping in the JSON; change it or escape it.)
+3. **Call the API with and without it**:
+   ```bash
+   for path in /dashboard /review /transactions /accounts; do
+     printf "%-14s with token: %s  without: %s\n" "$path" \
+       "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$API$path")" \
+       "$(curl -s -o /dev/null -w '%{http_code}' "$API$path")"
+   done
+   curl -s -H "Authorization: Bearer $TOKEN" "$API/dashboard" | head -c 400; echo
+   unset TOKEN
+   ```
+   Expect `200` with the token and `401` without it on every line. The dashboard shows this month's totals and the budgets (carried forward from last month if this month had none). A `403` with your token means `OWNER_USER_ID` on Vercel is not your User UID.
+
+Send Claude the table of status codes; step 5a of `docs/tasks.md` is then ticked.

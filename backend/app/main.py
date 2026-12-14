@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.db import close_pool
 from app.errors import register_error_handlers
-from app.routes import cron, health, ingest
+from app.routes import cron, dashboard, health, ingest, review, setup, transactions
 
 
 @asynccontextmanager
@@ -35,6 +35,10 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(ingest.router)
     app.include_router(cron.router)
+    app.include_router(setup.router)
+    app.include_router(dashboard.router)
+    app.include_router(transactions.router)
+    app.include_router(review.router)
     return app
 
 
