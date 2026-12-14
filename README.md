@@ -22,7 +22,8 @@ docs/deploy.md      account and hosting setup
 backend/            FastAPI app (uv, pytest, ruff)
 frontend/           React PWA (Vite, Tailwind)
 supabase/           SQL migrations, seed and checks
-render.yaml         backend hosting on Render
+backend/vercel.json  backend hosting on Vercel (region, function duration, cron)
+frontend/vercel.json frontend hosting on Vercel (SPA rewrite)
 .github/workflows/  CI: backend checks and frontend build
 .env.example        settings and secrets to fill in as .env
 ```

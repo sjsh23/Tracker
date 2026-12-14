@@ -51,19 +51,24 @@ Status: done. Section 13 of `docs/api.md` maps every element of the five screens
 
 - [x] `backend/`: FastAPI, Pydantic, uv, pytest, ruff; `app/` package with `main.py`, `config.py` (reads `.env`), `db.py`.
 - [x] `frontend/`: React, Vite, TypeScript, Tailwind, `vite-plugin-pwa`; Tailwind theme from `docs/design/tokens.css` and `docs/design/tailwind-theme.js`.
-- [ ] Supabase project created; migration and seed applied.
-- [ ] `.env` filled from `.env.example` (never committed).
-- [ ] GitHub repo; Actions workflow that runs ruff and pytest on every push.
-- [ ] Hosting connected: frontend on Vercel or Cloudflare Pages, backend on Render, Railway or Fly.io.
+- [x] Supabase project created; migration and seed applied.
+- [x] `.env` filled from `.env.example` (never committed).
+- [x] GitHub repo; Actions workflow that runs ruff and pytest on every push.
+- [ ] Hosting connected: frontend and backend on Vercel Hobby, backend in `icn1` next to Supabase (`docs/deploy.md`).
 
-Done when: `GET /health` answers on the hosted backend and the hosted frontend shows a placeholder Home screen.
+Done when: `GET /health` and `GET /health/db` answer `ok` on the hosted backend and the hosted frontend shows a placeholder Home screen.
+
+Known stale docs: `docs/prd.md` still names Render, Cloudflare Pages and a Singapore region. Josh refreshes it separately; until then `CLAUDE.md` wins.
 
 ## Step 4. First vertical slice (Gate 2)
 
 - [ ] `app/masking.py`: placeholders, private config list, fail-closed check; unit tests with the sample from `docs/prd.md` and the audit receipts.
 - [ ] `app/parsers/<first_sender>.py` with unit tests from `docs/receipts/`.
 - [ ] `POST /ingest`: check token, save raw message, duplicate check, parse, save transaction.
-- [ ] Test that a message with no regex match reaches `llm` or `failed` without the sweeper.
+- [ ] No-regex-match path runs inline (no background task): masking, then Groq with an 8 s timeout. Tests: the message ends `llm` or `failed` within the request, and a Groq timeout or error leaves it `pending` with one attempt used.
+- [ ] `sweep_stale(max_rows, budget_s)` helper: claims one row at a time with `claim_stale_raw_messages(1)`, and only while the row cap allows and at least the Groq timeout plus 2 s is left. Errors never fail the caller. Unit tests for the budget rule.
+- [ ] `/ingest` runs `sweep_stale` for 1 row after the new message is done, with what is left of a 20 s budget.
+- [ ] `GET /cron/sweep` (`Authorization: Bearer <CRON_SECRET>`, 20 rows, 45 s) and the `crons` entry in `backend/vercel.json` (`0 20 * * *`).
 - [ ] One iOS Shortcut for that sender, documented in `docs/shortcuts.md`.
 
 Done when: a real receipt lands in `transactions` in under a minute with no manual step.
@@ -73,6 +78,7 @@ Done when: a real receipt lands in `transactions` in under a minute with no manu
 - [ ] Parsers for every sender from the audit.
 - [ ] Masked LLM step (Groq free tier), results always to review; `llm_requests` log.
 - [ ] Review queue API and screen (shows "What the LLM saw").
+- [ ] `POST /sweep` (session auth, 3 rows, 30 s). The Review screen calls it in the background after the list loads and reloads the list if anything was processed.
 - [ ] Transactions screen with search and filters; manual Add screen.
 - [ ] Home dashboard; login.
 - [ ] PWA install on iPhone (manifest, icons, Add to Home Screen).

@@ -7,8 +7,9 @@ import { formatIdr, formatMonthTitle } from './lib/format'
 
 type ServerState = 'checking' | 'waking' | 'online' | 'unreachable' | 'not_configured'
 
-// Render's free plan sleeps when idle and takes about a minute to wake up.
-const GIVE_UP_AFTER_MS = 120_000
+// Vercel starts the backend on demand: the first request after idle time (a cold
+// start) takes a few seconds. Retry for a while before calling it unreachable.
+const GIVE_UP_AFTER_MS = 30_000
 const RETRY_EVERY_MS = 3_000
 
 function useServerState(): ServerState {
@@ -21,7 +22,7 @@ function useServerState(): ServerState {
 
     async function attempt() {
       try {
-        await apiGet<{ status: string }>('/health', { timeoutMs: 20_000 })
+        await apiGet<{ status: string }>('/health', { timeoutMs: 10_000 })
         if (!cancelled) setState('online')
       } catch (error) {
         if (cancelled) return
@@ -48,7 +49,7 @@ function useServerState(): ServerState {
 
 const STATUS: Record<ServerState, { text: string; dot: string }> = {
   checking: { text: 'Checking the server', dot: 'bg-dark-outline' },
-  waking: { text: 'Waking the server, this can take a minute', dot: 'bg-dark-tertiary' },
+  waking: { text: 'Waking the server', dot: 'bg-dark-tertiary' },
   online: { text: 'Server online', dot: 'bg-dark-primary' },
   unreachable: { text: 'Server unreachable', dot: 'bg-dark-error' },
   not_configured: { text: 'Server address not set', dot: 'bg-dark-error' },

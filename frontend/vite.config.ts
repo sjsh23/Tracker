@@ -5,7 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // Read the repo-root .env (shared with the backend). Vite only ever exposes
   // VITE_* variables to the browser, so backend secrets in it stay out of the bundle.
-  // On Cloudflare Pages the VITE_* values come from the dashboard instead.
+  // On Vercel the VITE_* values come from the project settings instead.
   envDir: '..',
   plugins: [
     react(),

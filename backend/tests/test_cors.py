@@ -1,4 +1,4 @@
-ALLOWED = "https://tracker-example.pages.dev"
+ALLOWED = "https://tracker-example.vercel.app"
 OTHER = "https://evil.example.com"
 
 

@@ -18,7 +18,7 @@ FAKE_ENV = {
     "LLM_ENABLED": "false",
     "MASK_NAMES": "FAKE PERSON, F PERSON",
     "MASK_NUMBERS": "1234567890",
-    "FRONTEND_ORIGINS": "http://localhost:5173, https://tracker-example.pages.dev/",
+    "FRONTEND_ORIGINS": "http://localhost:5173, https://tracker-example.vercel.app/",
 }
 os.environ.update(FAKE_ENV)
 

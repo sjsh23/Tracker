@@ -1,6 +1,6 @@
 """Settings, read from environment variables and the repo-root `.env` file.
 
-Real environment variables win over `.env`; that is how Render passes secrets.
+Real environment variables win over `.env`; that is how Vercel passes secrets.
 Secrets are `SecretStr`, so printing the settings never shows them.
 """
 
@@ -24,7 +24,7 @@ class Settings(BaseSettings):
         extra="ignore",  # the shared .env also holds VITE_* and TZ
     )
 
-    # Postgres through Supabase's session pooler, as the `postgres` role.
+    # Postgres through Supabase's transaction pooler, as the `postgres` role.
     # That role bypasses row-level security (see app/db.py).
     database_url: SecretStr
     supabase_url: str

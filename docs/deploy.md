@@ -1,25 +1,29 @@
 # Deploy
 
-Account and hosting setup, done once by you (Josh). Work top to bottom: each part uses values from the one before. Keep the values in your password manager as you go; they all end up in `.env`, Render or Cloudflare, never in git.
+Account and hosting setup, done once by you (Josh). Work top to bottom: each part uses values from the one before. Keep the values in your password manager as you go; they all end up in `.env` or Vercel, never in git.
+
+Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant for personal non-commercial use, which fits this app. They are two Vercel projects from the same repo.
 
 | Part | You end up with |
 | --- | --- |
 | 1. Supabase | Database with the schema and seed, your user, keys |
 | 2. Local `.env` | The backend runs against Supabase on your laptop |
 | 3. GitHub | Code at `github.com/sjsh23/Tracker`, CI running |
-| 4. Render | Backend at `https://<name>.onrender.com` |
-| 5. Cloudflare Pages | Frontend at `https://<name>.pages.dev` |
+| 4. Vercel backend | Backend at `https://<backend>.vercel.app` |
+| 5. Vercel frontend | Frontend at `https://<frontend>.vercel.app` |
 | 6. Connect them | The hosted Home shows "Server online" |
 
 ## 1. Supabase
 
 1. **Create the project.** supabase.com > New project.
-   - Region: **Southeast Asia (Singapore)**, the closest to you and to Render's Singapore servers.
+   - Region: the project is in **Northeast Asia (Seoul)** (`ap-northeast-2`). The backend's Vercel region `icn1` is also Seoul, so database calls stay in one city. If you ever recreate the project in another region, change `regions` in `backend/vercel.json` to match.
    - Database password: letters and digits only (other characters would need URL-encoding in `DATABASE_URL`). Save it.
 2. **Copy three values.**
    - `SUPABASE_URL`: Project Settings > Data API > Project URL (`https://<ref>.supabase.co`).
    - `SUPABASE_PUBLISHABLE_KEY`: Project Settings > API Keys > the publishable key (`sb_publishable_...`). If the page only shows legacy keys, click "Create new API keys" first.
-   - `DATABASE_URL`: the **Connect** button at the top of the dashboard > **Session pooler** > the URI. Put your database password in place of `[YOUR-PASSWORD]`. Use the session pooler, not "Direct connection": the direct one is IPv6 only, and Render only has IPv4.
+   - `DATABASE_URL`: the **Connect** button at the top of the dashboard > **Transaction pooler** > the URI (host `...pooler.supabase.com`, port **6543**). Put your database password in place of `[YOUR-PASSWORD]`.
+     - Why the transaction pooler: Vercel runs the backend in many short-lived instances that freeze between requests. In transaction mode an idle connection from a frozen instance holds no Postgres connection; in session mode it would, and the session pool is small. `backend/app/db.py` explains the details.
+     - Not "Direct connection": that one is IPv6 only.
 3. **Create your user.** Authentication > Users > Add user > Create new user, with your email and a password, "Auto confirm" on. Copy its **User UID**: that is `OWNER_USER_ID`.
 4. **Create a test user** the same way (for example `test2@example.com`). It only exists to prove you can't see each other's rows; you can delete it after step 7.
 5. **Run the SQL**, in SQL Editor > New query, one file at a time:
@@ -35,7 +39,8 @@ Account and hosting setup, done once by you (Josh). Work top to bottom: each par
 
 1. Copy `.env.example` to `.env` in the repo root (git ignores `.env`).
 2. Fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_VERIFY`, `DATABASE_URL` and `OWNER_USER_ID` from part 1, plus `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (the same two values).
-3. Generate `INGEST_TOKEN`:
+   - Already have a `.env` from before the move to Vercel? Replace `DATABASE_URL` with the **transaction pooler** URI (port 6543).
+3. Generate `INGEST_TOKEN`, then `CRON_SECRET` the same way (two different values):
    ```
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
@@ -50,52 +55,63 @@ Account and hosting setup, done once by you (Josh). Work top to bottom: each par
 
 The repo `sjsh23/Tracker` exists. Check that it is **Private** (Settings > General > Danger Zone shows "Change visibility"). Claude pushes `main`; the first push opens a GitHub sign-in window from Git Credential Manager. Afterwards the **Actions** tab should show a green "CI" run (backend lint and tests, frontend build).
 
-## 4. Render (backend)
+## 4. Vercel backend
 
-1. render.com > sign up with GitHub > allow Render to see `sjsh23/Tracker` only.
-2. Dashboard > New > **Blueprint** > pick the repo. Render reads `render.yaml`: one free web service, `tracker-backend`, in Singapore.
-3. It asks for the secret values. Enter:
+1. vercel.com > Sign up > **Continue with GitHub**, on the **Hobby** plan (no card). When Vercel asks to install its GitHub app, give it access to `sjsh23/Tracker` only.
+2. **Add New > Project** > import `sjsh23/Tracker`.
+   - Project name: for example `tracker-backend` (it becomes `https://tracker-backend.vercel.app`, or close to it if the name is taken).
+   - **Root Directory**: click Edit and pick `backend`.
+   - **Framework Preset**: FastAPI (it should be detected). Leave the build settings as they are.
+   - Vercel reads the rest from the repo: the app is `app.main:app` (`[tool.vercel]` in `backend/pyproject.toml`), Python 3.12 and the packages come from `pyproject.toml` and `uv.lock`, and `backend/vercel.json` sets the region (`icn1`, Seoul) and a 60 s time limit per request.
+3. **Environment Variables**, before the first deploy (environment: Production):
 
    | Key | Value |
    | --- | --- |
-   | `DATABASE_URL` | From part 1 |
+   | `DATABASE_URL` | From part 1 (transaction pooler, port 6543) |
    | `SUPABASE_URL` | From part 1 |
    | `SUPABASE_PUBLISHABLE_KEY` | From part 1 |
+   | `SUPABASE_JWT_VERIFY` | `jwks` (or `auth_server`, from part 1 step 6) |
    | `OWNER_USER_ID` | Your User UID |
    | `INGEST_TOKEN` | The same value as in `.env` |
+   | `CRON_SECRET` | The same value as in `.env` |
+   | `LLM_ENABLED` | `false` |
    | `FRONTEND_ORIGINS` | `http://localhost:5173` for now (part 6 adds the real one) |
 
-   If part 1 step 6 said `auth_server`, change `SUPABASE_JWT_VERIFY` under the service's Environment tab too.
-4. Apply. The first build takes a few minutes. Then open `https://<name>.onrender.com/health`: it should show `{"status":"ok"}`.
+   Don't set `TZ`: functions run in UTC, and the code always converts to Asia/Jakarta itself.
+4. **Deploy.** The first build takes a minute or two. Then open, on the project's production domain (the short `https://<backend>.vercel.app` under Domains, not the long per-deployment URL, which Vercel protects with a login):
+   - `/health`: should show `{"status":"ok"}`;
+   - `/health/db`: should show `{"status":"ok"}`. `{"status":"error"}` means the database connection failed; the function log (project > Logs) shows the error type. Usually it is a typo in `DATABASE_URL` or the session pooler URI (port 5432) instead of the transaction pooler.
+5. **Check the region**: Settings > Functions > Function Region should say Seoul (`icn1`). Hobby allows exactly one region.
 
-The free plan sleeps after 15 minutes without requests and takes about a minute to wake up. Render discourages keep-alive pings; the paid plan is the fix if it becomes a problem.
+Good to know:
 
-## 5. Cloudflare Pages (frontend)
+- A cold start (first request after idle time) takes a few seconds, not a minute.
+- Nothing runs after a response is sent, and Hobby cron runs at most once a day; that is why the retry sweeper works the way `docs/api.md` section 4 describes.
+- Changing an environment variable applies only to the **next** deployment: after an edit, Deployments > latest > Redeploy.
+- Every push to `main` deploys both projects.
 
-1. dash.cloudflare.com > Workers & Pages > Create > **Pages** tab > Connect to Git > pick `sjsh23/Tracker`. (If the screen offers a Worker, look for the Pages option instead.)
-2. Build settings:
+## 5. Vercel frontend
 
-   | Setting | Value |
-   | --- | --- |
-   | Framework preset | None |
-   | Root directory | `frontend` |
-   | Build command | `npm run build` |
-   | Build output directory | `dist` |
-
-3. Environment variables (Production):
+1. **Add New > Project** > import `sjsh23/Tracker` again.
+   - Project name: for example `tracker`.
+   - **Root Directory**: `frontend`.
+   - **Framework Preset**: Vite (detected). Build command `npm run build` and output `dist` are the defaults.
+   - `frontend/vercel.json` sends every unknown path to `index.html`, so links such as `/review` load the app. Real files (scripts, the service worker, the manifest) are served as they are.
+2. **Environment Variables** (Production):
 
    | Name | Value |
    | --- | --- |
-   | `NODE_VERSION` | `22` |
-   | `VITE_API_BASE_URL` | Your Render URL, no trailing slash |
+   | `VITE_API_BASE_URL` | The backend's production URL from part 4, no trailing slash |
    | `VITE_SUPABASE_URL` | From part 1 |
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | From part 1 |
 
-4. Save and deploy. You get `https://<name>.pages.dev`.
+3. Settings > Build and Deployment > Node.js Version: `22.x` (the same as CI).
+4. Deploy. You get `https://<frontend>.vercel.app`.
 
 ## 6. Connect them
 
-1. Render > `tracker-backend` > Environment: set `FRONTEND_ORIGINS` to `https://<name>.pages.dev,http://localhost:5173` (no trailing slash). Render redeploys by itself.
-2. Open `https://<name>.pages.dev` on your phone or laptop. The placeholder Home shows the month, "Spent this month Rp 0" and **Server online**. "Waking the server" for up to a minute is normal after idle time. "Server unreachable" usually means a typo in `VITE_API_BASE_URL` or `FRONTEND_ORIGINS`.
+1. Backend project > Settings > Environment Variables: set `FRONTEND_ORIGINS` to `https://<frontend>.vercel.app,http://localhost:5173` (no trailing slash). Then Deployments > latest > **Redeploy**, so the change takes effect.
+2. Open `https://<frontend>.vercel.app` on your phone or laptop. The placeholder Home shows the month, "Spent this month Rp 0" and **Server online**. "Waking the server" for a few seconds is normal after idle time. "Server unreachable" usually means a typo in `VITE_API_BASE_URL` or `FRONTEND_ORIGINS`.
+3. Open `https://<frontend>.vercel.app/review`: it should show the same placeholder, not a 404 (that proves the rewrite).
 
-Send Claude the Render and pages.dev URLs and the `check_db` output; step 3 of `docs/tasks.md` is then checked and ticked.
+Send Claude the two Vercel URLs, the `/health/db` result and the `check_db` output; step 3 of `docs/tasks.md` is then checked and ticked.

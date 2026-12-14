@@ -14,7 +14,7 @@ def settings(**overrides) -> Settings:
 def test_comma_lists_are_split_and_trimmed():
     s = settings()
     assert s.mask_names == ["FAKE PERSON", "F PERSON"]
-    assert s.frontend_origins == ["http://localhost:5173", "https://tracker-example.pages.dev"]
+    assert s.frontend_origins == ["http://localhost:5173", "https://tracker-example.vercel.app"]
 
 
 def test_types_and_trailing_slash():

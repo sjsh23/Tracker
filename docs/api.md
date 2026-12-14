@@ -4,10 +4,11 @@ The contract between the PWA, the iOS Shortcuts and the FastAPI backend. The sch
 
 | Area | Endpoints |
 | --- | --- |
-| Health | `GET /health` |
+| Health | `GET /health`, `GET /health/db` |
 | Ingest | `POST /ingest` |
 | Transactions | `GET /transactions`, `GET/PATCH/DELETE /transactions/{id}`, `POST /transactions`, `POST /transactions/transfer`, `DELETE /transactions/{id}/transfer` |
-| Review | `GET /review`, `POST /review/{id}/confirm`, `/discard`, `/keep-one`, `/keep-both` |
+| Review | `GET /review`, `POST /review/{id}/confirm`, `/discard`, `/keep-one`, `/keep-both`, `POST /sweep` |
+| Cron | `GET /cron/sweep` (Vercel Cron only) |
 | Setup | `/categories`, `/categories/suggest`, `/merchant-rules`, `/accounts`, `/budgets` |
 | Dashboard | `GET /dashboard` |
 | Export | `GET /export/transactions.csv` |
@@ -57,7 +58,7 @@ Every error has the same shape:
 
 **Login** happens in the PWA with supabase-js (`signInWithPassword` or a magic link). The API has no login endpoint. supabase-js keeps the session and refreshes the access token.
 
-**Every endpoint except `/health` and `/ingest`** needs:
+**Every endpoint except `/health`, `/health/db`, `/ingest` and `/cron/sweep`** needs:
 
 ```
 Authorization: Bearer <Supabase access token>
@@ -99,6 +100,14 @@ X-Ingest-Token: <INGEST_TOKEN from .env>
 
 It is compared in constant time (`hmac.compare_digest`). Rotating it means changing `.env` and the Shortcuts; no code change.
 
+**`/cron/sweep`** is called only by Vercel Cron, which sends:
+
+```
+Authorization: Bearer <CRON_SECRET>
+```
+
+Also compared in constant time. If `CRON_SECRET` is not set, the endpoint always answers 401. Vercel reads `CRON_SECRET` when it builds, so changing it needs a redeploy.
+
 **CORS**: the backend allows only the PWA's origin (set in config in step 3).
 
 ## 3. Health
@@ -110,6 +119,15 @@ No auth, no database call (answers fast, even right after a free-tier cold start
 ```json
 {"status": "ok"}
 ```
+
+### `GET /health/db`
+
+No auth. Runs `select 1` through the connection pool (waits at most 5 s for a connection), to check the database connection after a deploy.
+
+- `200 {"status": "ok"}`
+- `503 {"status": "error"}`
+
+Nothing else, on purpose: anyone can call it, so it never returns error details (the log keeps only the exception type). This and `/health` are the only endpoints that do not use the error shape of section 1.
 
 ## 4. Ingest
 
@@ -141,7 +159,7 @@ Called by the iOS Shortcuts for every receipt email or SMS (F1 to F3), and later
 
 **Checks, in this order**
 
-1. **Rate limit**: at most 30 requests per minute in total (one global counter, not per sender or IP; kept in memory, so it resets on restart). Over the limit: 429 with `Retry-After` in seconds.
+1. **Rate limit**: at most 30 requests per minute (one counter, not per sender or IP). Over the limit: 429 with `Retry-After` in seconds. The counter lives in memory, and on Vercel every function instance has its own: with several instances running the real limit is higher, and a cold start resets it. The token is the real guard; the limit only slows down a flood. A database-backed counter can replace it if that is ever not enough.
 2. **Size**: a body over 64 KB (65 536 bytes): 413.
 3. **Token**: missing or wrong `X-Ingest-Token`: 401.
 4. **Validation**: 422.
@@ -152,24 +170,39 @@ Limits run before the token check, so someone guessing tokens is slowed down too
 
 1. **Replay check**: the same `sender` with a byte-identical `body` saved in the last 10 minutes is a Shortcut retry. Nothing new is saved; the response is `200` with the original message's current result and `"replay": true`.
 2. **Save first**: the raw message is inserted with `parse_status = "pending"`, before any parsing (a parser bug never loses data). `parser_id` is set from `parsers.sender_match`.
-3. **Claim**: the backend calls `claim_raw_message(id)` and parses only if it gets the row back. This and the retry sweeper (below) make sure exactly one worker parses each message. `claim_raw_message` is used by POST /ingest only; the background LLM task continues the same claim and never claims again. The sweeper uses `claim_stale_raw_messages`.
+3. **Claim**: the backend calls `claim_raw_message(id)` and parses only if it gets the row back. This and the retry sweeper (below) make sure exactly one worker parses each message. `claim_raw_message` is used by POST /ingest only; the LLM step in the same request continues that claim and never claims again. The sweeper uses `claim_stale_raw_messages`.
+
+Everything below runs inside the request: on Vercel nothing may run after the response is sent, because the instance can be frozen at that moment. The response is sent only once the new message has its final status for this attempt.
 4. **Regex parser** for the sender, if one exists and returns at least one transaction:
    - The account comes from `accounts.sender_match`, the category from merchant rules.
    - **Possible duplicate check** for each parsed transaction (F4): is there already a transaction with the same `amount_idr` whose `occurred_at` is within 2 minutes, and that came either from the same sender (with a different body) or is on the same account (for example the BCA email and the BCA SMS for one payment)?
      - No: saved as `confirmed`, message `parsed`. Response `201`.
      - Yes: saved as a `review` draft, message `review`. It shows in the review queue as a possible duplicate. Response `201` with `"status": "review"`. Nothing is ever dropped automatically: only you choose Keep one.
-5. **No regex match**: response `202` with `"status": "pending"`, and the LLM step runs in a background task:
+5. **No regex match**: the LLM step runs inline:
+   - `LLM_ENABLED=false`, or no account matches the sender: message `failed` (it shows in review, where you fill in the fields). Nothing is sent.
    - Mask the text. If the fail-closed check finds a surviving run of 4 or more digits or a known personal value, log an `llm_requests` row with `mask_check = "blocked"` and no response, and set the message to `failed`. Nothing is sent.
-   - Otherwise send the masked text to Groq, log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`. Message status: `llm`.
-   - LLM error, timeout, rate limit, `LLM_ENABLED=false`, or no account matches the sender: message `failed` (it shows in review, where you fill in the fields).
+   - Otherwise send the masked text to Groq with a short timeout (8 s in total), log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`. Message status: `llm`.
+   - Timeout, network error, Groq 429 or 5xx, or output that does not fit the expected JSON: log the `llm_requests` row and **leave the message `pending`**. Its attempt is used, so the sweeper retries it after 10 minutes; after 3 attempts it becomes `failed`.
    - An LLM draft is never `confirmed` on its own.
+6. **Opportunistic sweep**: only now, with the new message done, the request runs the sweep helper (below) for at most 1 row, with what is left of a 20 s request budget. A stuck old message never delays the new one or the Shortcut's reply.
 
-**Retry sweeper** (backend behaviour, no endpoint). On a free tier the server can sleep or restart mid-parse, leaving a message `pending`. On startup and every 5 minutes the backend calls `claim_stale_raw_messages(20)`, which:
+**Retry sweeper.** A message can stay `pending` when the Groq call failed or the function was stopped mid-parse. There is no always-on process on Vercel, so one helper, `sweep_stale(max_rows, budget_s)`, runs from three places:
 
-1. sets `failed` on pending messages that already used 3 attempts (they show in review);
-2. claims pending messages whose last attempt (or arrival, if never attempted) is more than 10 minutes old, adding one to `parse_attempts`.
+| Caller | Rows | Budget |
+| --- | --- | --- |
+| `POST /ingest`, after the new message (step 6) | 1 | What is left of 20 s |
+| `POST /sweep`, called in the background by the Review screen | 3 | 30 s |
+| `GET /cron/sweep`, Vercel Cron once a day | 20 | 45 s |
 
-The sweeper parses only the rows it got back. Both claim functions are single atomic `UPDATE ... RETURNING` statements, so the sweeper and a background task can never parse the same message twice. Only the backend can run them (execute is revoked from `anon` and `authenticated`); it calls them with plain SQL over its direct connection, for example `select * from claim_raw_message(%s)`.
+The helper:
+
+1. claims **one** row with `claim_stale_raw_messages(1)`, which first sets `failed` on pending messages that already used 3 attempts (they show in review), then claims the oldest pending message whose last attempt (or arrival, if never attempted) is more than 10 minutes old, adding one to `parse_attempts`;
+2. parses it exactly as `/ingest` steps 4 and 5 would;
+3. claims the next row only if the row cap allows it **and** at least the Groq timeout plus 2 s (10 s) is left in the budget. This rule is inside the helper, so every caller follows it. A row is never claimed unless there is time to finish it, since a claim uses up one of the 3 attempts.
+
+Errors in the sweep are caught and logged without any message text; a sweep never fails the request that runs it. The helper returns the number of rows it processed.
+
+Both claim functions are single atomic `UPDATE ... RETURNING` statements, so two sweeps (or a sweep and `/ingest`) can never parse the same message twice. Only the backend can run them (execute is revoked from `anon` and `authenticated`); it calls them with plain SQL over its own connection, for example `select * from claim_raw_message(%s)`.
 
 **Responses**
 
@@ -195,7 +228,9 @@ The sweeper parses only the rows it got back. Both claim functions are single at
 
 `201` possible duplicate: the same shape with `"status": "review"` and the draft's `"status": "review"`.
 
-`202` sent to the LLM step:
+`201` LLM drafts: the same shape with `"status": "llm"` and drafts with `"status": "review"`, `"source": "llm"`.
+
+`202` saved, nothing created: `"status": "failed"` (it waits in review) or `"status": "pending"` (the Groq call failed; the sweeper retries it):
 
 ```json
 {
@@ -211,6 +246,18 @@ The sweeper parses only the rows it got back. Both claim functions are single at
 **Errors**: 401, 413, 422, 429 (see section 1).
 
 **What the Shortcut does with the response**: any 2xx is success. On 429 wait `Retry-After` seconds and retry once. On a timeout or 5xx retry once (the replay check makes that safe). If the retry fails too, save the text to a note for manual entry.
+
+### `GET /cron/sweep`
+
+The daily safety net for the retry sweeper, called only by Vercel Cron (`crons` in `backend/vercel.json`, schedule `0 20 * * *`: 20:00 UTC, 03:00 in Jakarta; Hobby may fire it any time within that hour). Vercel Cron sends a GET and does not follow redirects.
+
+**Headers**: `Authorization: Bearer <CRON_SECRET>` (section 2). Anything else: 401.
+
+Runs `sweep_stale` with 20 rows and a 45 s budget. Response `200`:
+
+```json
+{"processed": 2}
+```
 
 ## 5. Transactions
 
@@ -558,6 +605,18 @@ For a possible duplicate: the new draft is deleted, the existing transaction sta
 
 For a possible duplicate: the drafts are confirmed unchanged and the message becomes `parsed` (two coffees in a row are real). To change fields, use confirm instead. Response `200`: `{"transactions": [...]}`. 409 if the item has no `duplicate_of`.
 
+### `POST /sweep`
+
+Retries stale `pending` messages (the retry sweeper in section 4), with at most 3 rows and a 30 s budget. No body.
+
+The Review screen calls it in the background right after `GET /review` has loaded, and fetches `GET /review` again if `processed` is more than 0. `GET /review` itself never sweeps: every GET is free of side effects.
+
+Response `200`:
+
+```json
+{"processed": 1}
+```
+
 ## 8. Categories, merchant rules and accounts
 
 No design screen yet; the Home screen's settings button leads to them. All are small lists, not paginated.
@@ -848,6 +907,7 @@ Every element of the five Stitch screens, and where its data or action comes fro
 | Element | Source |
 | --- | --- |
 | "3 to check" | `GET /review` `counts.total` |
+| (no element) Retrying stale messages | `POST /sweep` in the background after the list loads; reload the list if `processed > 0` |
 | "Drafted by the LLM", "From a BCA email at 10:22", "1 of 3" | `kind`, `account.name`, `source`, `received_at`, item position |
 | "What the LLM saw, with 4 values masked" and the masked text | `llm.masked_count`, `llm.masked_text` |
 | Amount, Merchant, Category, Account fields | `drafts[]` (options from `GET /categories`, `GET /accounts`) |

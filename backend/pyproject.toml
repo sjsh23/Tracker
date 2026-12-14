@@ -29,3 +29,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+
+# Vercel (Root Directory: backend) runs this ASGI app. See docs/deploy.md.
+[tool.vercel]
+entrypoint = "app.main:app"
