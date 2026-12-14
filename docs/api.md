@@ -186,7 +186,7 @@ Everything below runs inside the request: on Vercel nothing may run after the re
    - A valid answer with no transactions (`{"transactions": []}`, for example a promotion or a one-time code): log it, message `failed`.
    - An LLM draft is never `confirmed` on its own.
 
-**LLM contract.** Any OpenAI-compatible chat completions API: `POST {LLM_BASE_URL}/chat/completions` with `Authorization: Bearer {LLM_API_KEY}`, model `LLM_MODEL`, temperature 0. With `LLM_JSON_MODE=json_object` (the default) the request adds `response_format: {"type": "json_object"}`; with `off` it relies on the prompt alone (a ```` ```json ```` fence around the answer is tolerated). Either way the answer is checked against the table below. `llm_requests.provider` is `cloudflare` for `api.cloudflare.com`, otherwise the API host. The system prompt (`backend/app/llm.py`) asks for exactly:
+**LLM contract.** Any OpenAI-compatible chat completions API: `POST {LLM_BASE_URL}/chat/completions` with `Authorization: Bearer {LLM_API_KEY}`, model `LLM_MODEL`, temperature 0. With `LLM_JSON_MODE=json_object` (the code default, for providers where it works) the request adds `response_format: {"type": "json_object"}`; with `off` (used on Cloudflare, whose JSON mode garbled this model's answer in testing) it relies on the prompt alone (a ```` ```json ```` fence around the answer is tolerated). Either way the answer is checked against the table below. `llm_requests.provider` is `cloudflare` for `api.cloudflare.com`, otherwise the API host. The system prompt (`backend/app/llm.py`) asks for exactly:
 
 ```json
 {"transactions": [{"amount": "[AMOUNT_1]", "direction": "debit", "merchant": "SHOPEE ID", "occurred_at": "2026-12-12T10:22"}]}

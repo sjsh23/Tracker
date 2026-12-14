@@ -135,14 +135,14 @@ Proves the hosted `/ingest` path end to end with a fake message, and that the da
    LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
    LLM_API_KEY=<the token>
    LLM_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
-   LLM_JSON_MODE=json_object
+   LLM_JSON_MODE=off
    LLM_ENABLED=true
    ```
    Then from `backend/`:
    ```
    uv run python -m scripts.check_llm
    ```
-   It sends one fake, already masked message and should end with `OK` (one debit of 189000) in a few seconds. This is the live proof that JSON mode works with the model. If it fails with `http_400`, set `LLM_JSON_MODE=off` and run it again; the prompt and the answer check work without JSON mode too.
+   It sends one fake, already masked message and should end with `OK` (one debit of 189000) in a few seconds. Keep `LLM_JSON_MODE=off` on Cloudflare: with `json_object`, Cloudflare's JSON mode garbled this model's answer (`bad_schema`, `transactions` came back as `":[{"`), while `off` answered correctly in about 1 s. The prompt and the answer check do the job without it.
 3. **Backend environment variables** (Vercel backend project > Settings > Environment Variables, Production, type Secret):
 
    | Key | Value |
@@ -150,7 +150,7 @@ Proves the hosted `/ingest` path end to end with a fake message, and that the da
    | `LLM_BASE_URL` | `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` |
    | `LLM_API_KEY` | The token from step 1 |
    | `LLM_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
-   | `LLM_JSON_MODE` | What worked in step 2 (`json_object` or `off`) |
+   | `LLM_JSON_MODE` | `off` (what worked in step 2) |
    | `LLM_ENABLED` | `true` |
    | `MASK_NAMES` | Your name as receipts write it, comma separated (for example `YOUR NAME,Y NAME`) |
    | `MASK_NUMBERS` | Your account and card numbers, digits only, comma separated |

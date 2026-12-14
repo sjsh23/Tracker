@@ -16,7 +16,7 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 | Capture | iOS Shortcuts: Email and Message triggers, Back Tap for screenshots (P1) |
 | Backend | Python 3.12, FastAPI, Pydantic, uv, pytest, ruff (`backend/`) |
 | Database and auth | Supabase: Postgres, Auth, row-level security (`supabase/`) |
-| LLM parser | Any OpenAI-compatible chat API, set by `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Now Cloudflare Workers AI free plan, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, JSON output, masked text only |
+| LLM parser | Any OpenAI-compatible chat API, set by `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Now Cloudflare Workers AI free plan, `@cf/meta/llama-3.3-70b-instruct-fp8-fast` with `LLM_JSON_MODE=off` (Cloudflare's JSON mode garbled its answers), JSON by prompt plus Pydantic check, masked text only |
 | Frontend | React, Vite, TypeScript, Tailwind, vite-plugin-pwa (`frontend/`) |
 | Hosting | Vercel Hobby, two projects from this repo: `backend/` (FastAPI preset, `backend/vercel.json`, function region `icn1` Seoul, next to Supabase) and `frontend/` (Vite preset, `frontend/vercel.json`). See `docs/deploy.md` |
 | ML (P2) | scikit-learn, statsmodels, PuLP, nightly job |
