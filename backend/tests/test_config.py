@@ -58,7 +58,7 @@ def test_cron_secret_never_printed():
 def test_llm_settings_trimmed_and_secret():
     s = settings(llm_base_url="https://example.com/v1/")
     assert s.llm_base_url == "https://example.com/v1"
-    assert s.llm_json_mode == "json_object"
+    assert s.llm_json_mode == "off"
     assert "fake-llm-key" not in repr(s) + str(s)
     with pytest.raises(ValidationError):
         settings(llm_json_mode="json_schema")
@@ -70,3 +70,21 @@ def test_settings_errors_never_show_values(monkeypatch):
         settings(llm_enabled=True)
     for secret in ("fake-db-password", "fake-ingest-token", "fake-cron-secret"):
         assert secret not in str(exc.value)
+
+
+CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/fake-account/ai/v1"
+
+
+def test_cloudflare_with_json_object_refuses_to_start():
+    with pytest.raises(ValidationError, match="LLM_JSON_MODE=off"):
+        settings(llm_enabled=True, llm_base_url=CLOUDFLARE, llm_json_mode="json_object")
+    # Off is fine, and so is json_object while the LLM is switched off.
+    assert settings(llm_enabled=True, llm_base_url=CLOUDFLARE).llm_json_mode == "off"
+    assert settings(llm_enabled=False, llm_json_mode="json_object").llm_enabled is False
+
+
+def test_json_object_allowed_on_other_providers():
+    s = settings(
+        llm_enabled=True, llm_base_url="https://llm.example.com/v1", llm_json_mode="json_object"
+    )
+    assert s.llm_json_mode == "json_object"

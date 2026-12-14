@@ -142,7 +142,7 @@ Proves the hosted `/ingest` path end to end with a fake message, and that the da
    ```
    uv run python -m scripts.check_llm
    ```
-   It sends one fake, already masked message and should end with `OK` (one debit of 189000) in a few seconds. Keep `LLM_JSON_MODE=off` on Cloudflare: with `json_object`, Cloudflare's JSON mode garbled this model's answer (`bad_schema`, `transactions` came back as `":[{"`), while `off` answered correctly in about 1 s. The prompt and the answer check do the job without it.
+   It sends one fake, already masked message and should end with `OK` (one debit of 189000) in a few seconds. `LLM_JSON_MODE=off` is the default, so you can leave it out. With `json_object`, Cloudflare's JSON mode garbled this model's answer (`bad_schema`, `transactions` came back as `":[{"`) and every message stayed `pending`; the backend now refuses to start with that combination. `off` answered correctly in about 1 s.
 3. **Backend environment variables** (Vercel backend project > Settings > Environment Variables, Production, type Secret):
 
    | Key | Value |
@@ -150,7 +150,7 @@ Proves the hosted `/ingest` path end to end with a fake message, and that the da
    | `LLM_BASE_URL` | `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1` |
    | `LLM_API_KEY` | The token from step 1 |
    | `LLM_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
-   | `LLM_JSON_MODE` | `off` (what worked in step 2) |
+   | `LLM_JSON_MODE` | `off`, or leave it out (`off` is the default) |
    | `LLM_ENABLED` | `true` |
    | `MASK_NAMES` | Your name as receipts write it, comma separated (for example `YOUR NAME,Y NAME`) |
    | `MASK_NUMBERS` | Your account and card numbers, digits only, comma separated |

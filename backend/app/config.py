@@ -7,6 +7,7 @@ Secrets are `SecretStr`, so printing the settings never shows them.
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -42,8 +43,9 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
     llm_model: str | None = None
-    # json_object: send response_format {"type": "json_object"}. off: prompt and validation only.
-    llm_json_mode: Literal["json_object", "off"] = "json_object"
+    # off (default): the prompt and the answer check alone, which works on any provider.
+    # json_object: also send response_format {"type": "json_object"}, where it is known to work.
+    llm_json_mode: Literal["json_object", "off"] = "off"
     llm_enabled: bool = True
 
     # Personal values the masking step must always hide: kept out of repr.
@@ -77,6 +79,17 @@ class Settings(BaseSettings):
         # Fail at startup, not on the first receipt.
         if self.llm_enabled and not (self.llm_base_url and self.llm_api_key and self.llm_model):
             raise ValueError("LLM_ENABLED=true needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL")
+        # Cloudflare's JSON mode garbles the model's answer, so every message would stay
+        # pending without any error. Refuse to start instead (checked with scripts/check_llm.py).
+        if (
+            self.llm_enabled
+            and self.llm_json_mode == "json_object"
+            and urlsplit(self.llm_base_url or "").hostname == "api.cloudflare.com"
+        ):
+            raise ValueError(
+                "LLM_JSON_MODE=json_object garbles answers on Cloudflare Workers AI: "
+                "use LLM_JSON_MODE=off"
+            )
         return self
 
 

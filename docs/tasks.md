@@ -81,18 +81,18 @@ Known stale docs: `docs/prd.md` still names Render, Cloudflare Pages, Groq and a
 
 There are no sender parsers yet, so every message takes the masking and LLM path to review. Parsers come in step 6.
 
-- [ ] `app/masking.py`: typed placeholders, the private value list (`MASK_NAMES`, `MASK_NUMBERS`), fail-closed check. Unit tests from the sample in `docs/prd.md` and fake test messages:
+- [x] `app/masking.py`: typed placeholders, the private value list (`MASK_NAMES`, `MASK_NUMBERS`), fail-closed check. Unit tests from the sample in `docs/prd.md` and fake test messages:
   - a card number becomes `[CARD_1]` and the message continues to the LLM;
   - `blocked` only for an unrecognized run of 4 or more digits, or a known personal value that survives masking (one test each).
-- [ ] `POST /ingest`: rate limit, size, token, validation; replay check, save raw message, claim, duplicate check. Parser lookup through `parsers.sender_match` (no parsers yet, so every message goes to the LLM step).
-- [ ] Inline LLM step (no background task): masking, then the LLM provider (Cloudflare Workers AI, OpenAI-compatible) with an 8 s timeout; `llm_requests` log. Unit tests with a mocked client: a timeout or error leaves the message `pending` with one attempt used; a good response saves `llm` drafts; `LLM_ENABLED=false` gives `failed`. No switch to force a timeout in production.
-- [ ] `sweep_stale(max_rows, budget_s)` helper: claims one row at a time with `claim_stale_raw_messages(1)`, and only while the row cap allows and at least the LLM timeout plus 2 s is left. Errors never fail the caller. Unit tests for the budget rule.
-- [ ] `/ingest` runs `sweep_stale` for 1 row after the new message is done, with what is left of a 20 s budget.
-- [ ] `GET /cron/sweep` (`Authorization: Bearer <CRON_SECRET>`, 20 rows, 45 s) and the `crons` entry in `backend/vercel.json` (`0 20 * * *`).
+- [x] `POST /ingest`: rate limit, size, token, validation; replay check, save raw message, claim, duplicate check. Parser lookup through `parsers.sender_match` (no parsers yet, so every message goes to the LLM step).
+- [x] Inline LLM step (no background task): masking, then the LLM provider (Cloudflare Workers AI, OpenAI-compatible) with an 8 s timeout; `llm_requests` log. Unit tests with a mocked client: a timeout or error leaves the message `pending` with one attempt used; a good response saves `llm` drafts; `LLM_ENABLED=false` gives `failed`. No switch to force a timeout in production.
+- [x] `sweep_stale(max_rows, budget_s)` helper: claims one row at a time with `claim_stale_raw_messages(1)`, and only while the row cap allows and at least the LLM timeout plus 2 s is left. Errors never fail the caller. Unit tests for the budget rule.
+- [x] `/ingest` runs `sweep_stale` for 1 row after the new message is done, with what is left of a 20 s budget.
+- [x] `GET /cron/sweep` (`Authorization: Bearer <CRON_SECRET>`, 20 rows, 45 s) and the `crons` entry in `backend/vercel.json` (`0 20 * * *`).
 
 Done when: the backend checks pass; on the hosted backend, a fake test message sent with `curl` to `/ingest` ends as an `llm` draft within the request; `/cron/sweep` answers 200 with the secret and 401 without it. No real receipt needed (that is Gate 2, in step 6).
 
-Status: code and tests done (130 tests, 14 of them against Postgres, which CI now runs too). Waiting for the hosted check in `docs/deploy.md` part 7; the boxes are ticked after it passes.
+Status: done. Hosted check on 14 December 2026 (`docs/deploy.md` part 7): a fake message to `/ingest` became an `llm` draft (189.000, debit, TOKO CONTOH) within the request, `llm_requests.masked_text` showed placeholders only, and `/cron/sweep` answered 200 with the secret (it also processed a message an earlier test left pending) and 401 without it. LLM provider: Cloudflare Workers AI, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `LLM_JSON_MODE=off`.
 
 ## Step 5. App screens, P0 (no receipts needed)
 
