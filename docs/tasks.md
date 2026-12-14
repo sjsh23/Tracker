@@ -100,16 +100,16 @@ Built in three parts, one session each, each with its own checks and commit. Ste
 
 ### 5a. Backend API for the P0 screens
 
-- [ ] Login check on every app endpoint (`app/auth.py`): `jwks` mode with PyJWT, `auth_server` mode as a fallback (`docs/api.md` section 2).
-- [ ] `GET /accounts`, `GET /categories`, `GET /categories/suggest`.
-- [ ] `GET /dashboard`, with budget carry forward.
-- [ ] Transactions: list (filters, search, pages, day totals, transfer pairs), get, create, update, delete, with `save_rule`.
-- [ ] Review queue: list (`duplicate_of`, `failure_reason`), confirm, discard, keep one, keep both.
-- [ ] `POST /sweep` (session auth, 3 rows, 30 s).
+- [x] Login check on every app endpoint (`app/auth.py`): `jwks` mode with PyJWT, `auth_server` mode as a fallback (`docs/api.md` section 2).
+- [x] `GET /accounts`, `GET /categories`, `GET /categories/suggest`.
+- [x] `GET /dashboard`, with budget carry forward.
+- [x] Transactions: list (filters, search, pages, day totals, transfer pairs), get, create, update, delete, with `save_rule`.
+- [x] Review queue: list (`duplicate_of`, `failure_reason`), confirm, discard, keep one, keep both.
+- [x] `POST /sweep` (session auth, 3 rows, 30 s).
 
 Done when: the backend checks pass (database tests included); on the hosted backend, a real session token gets 200 from `/dashboard` and `/review`, and no token gets 401 (`docs/deploy.md` part 8).
 
-Status: code and tests done (203 tests, 37 of them against Postgres). Waiting for the hosted check in `docs/deploy.md` part 8.
+Status: done. Hosted check on 15 December 2026 (`docs/deploy.md` part 8): `/dashboard`, `/review`, `/transactions` and `/accounts` answered 200 with a session token and 401 without. Sign-ups are turned off in Supabase.
 
 ### 5b. Frontend shell, login, Home, Activity
 
