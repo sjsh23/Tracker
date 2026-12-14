@@ -58,8 +58,11 @@ async def http_error(request: Request, exc: StarletteHTTPException) -> JSONRespo
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     details = []
     for err in exc.errors():
-        # Drop the "body"/"query"/"path" prefix: the client knows where it sent it.
-        loc = [str(part) for part in err["loc"] if part not in ("body", "query", "path")]
+        # Drop the leading "body"/"query"/"path": the client knows where it sent it.
+        # Only the first element: a field may itself be named "body" (POST /ingest).
+        loc = [str(part) for part in err["loc"]]
+        if loc and loc[0] in ("body", "query", "path", "header"):
+            loc = loc[1:]
         details.append({"field": ".".join(loc) or "request", "message": err["msg"]})
     first = details[0] if details else {"field": "request", "message": "invalid"}
     message = f"{first['field']}: {first['message']}"

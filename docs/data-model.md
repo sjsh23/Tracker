@@ -61,6 +61,14 @@ Where money moved from or to.
 
 Unique: `(user_id, name)`.
 
+Matching `sender_match` (accounts and parsers alike, `backend/app/senders.py`): both sides are compared lowercased, and a sender written as `Name <address>` counts as the address.
+
+- A pattern with `@` is an email address and must equal the sender's address.
+- A pattern with a `.` but no `@` is a domain: the sender's domain must equal it or end with `.` plus it (`bca.co.id` matches `info@klikbca.bca.co.id`).
+- Any other pattern is an SMS sender ID and must equal the sender.
+
+When several rows match, the most specific wins: address, then domain, then SMS ID, and within one kind the longest pattern.
+
 ### categories
 Category tree.
 

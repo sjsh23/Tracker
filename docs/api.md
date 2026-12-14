@@ -169,7 +169,7 @@ Limits run before the token check, so someone guessing tokens is slowed down too
 **What happens next**
 
 1. **Replay check**: the same `sender` with a byte-identical `body` saved in the last 10 minutes is a Shortcut retry. Nothing new is saved; the response is `200` with the original message's current result and `"replay": true`.
-2. **Save first**: the raw message is inserted with `parse_status = "pending"`, before any parsing (a parser bug never loses data). `parser_id` is set from `parsers.sender_match`.
+2. **Save first**: the raw message is inserted with `parse_status = "pending"`, before any parsing (a parser bug never loses data). `parser_id` is set from `parsers.sender_match`. Matching `sender_match` is described in `docs/data-model.md` (accounts).
 3. **Claim**: the backend calls `claim_raw_message(id)` and parses only if it gets the row back. This and the retry sweeper (below) make sure exactly one worker parses each message. `claim_raw_message` is used by POST /ingest only; the LLM step in the same request continues that claim and never claims again. The sweeper uses `claim_stale_raw_messages`.
 
 Everything below runs inside the request: on Vercel nothing may run after the response is sent, because the instance can be frozen at that moment. The response is sent only once the new message has its final status for this attempt.
@@ -181,9 +181,24 @@ Everything below runs inside the request: on Vercel nothing may run after the re
 5. **No regex match**: the LLM step runs inline:
    - `LLM_ENABLED=false`, or no account matches the sender: message `failed` (it shows in review, where you fill in the fields). Nothing is sent.
    - Mask the text. If the fail-closed check finds a surviving run of 4 or more digits or a known personal value, log an `llm_requests` row with `mask_check = "blocked"` and no response, and set the message to `failed`. Nothing is sent.
-   - Otherwise send the masked text to Groq with a short timeout (8 s in total), log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`. Message status: `llm`.
-   - Timeout, network error, Groq 429 or 5xx, or output that does not fit the expected JSON: log the `llm_requests` row and **leave the message `pending`**. Its attempt is used, so the sweeper retries it after 10 minutes; after 3 attempts it becomes `failed`.
+   - Otherwise send the masked text (subject and body) to Groq with a short timeout (about 8 s: connect 2, write 1, read 5), log the request and response, swap the real values back in, and save the result as `review` drafts with `source = "llm"`, the account from the sender and the category from merchant rules. Message status: `llm`.
+   - Timeout, network error, Groq 429 or 5xx, or output that does not fit the contract below: log the `llm_requests` row (with the model's answer, if there was one) and **leave the message `pending`**. Its attempt is used, so the sweeper retries it after 10 minutes; after 3 attempts it becomes `failed`.
+   - A valid answer with no transactions (`{"transactions": []}`, for example a promotion or a one-time code): log it, message `failed`.
    - An LLM draft is never `confirmed` on its own.
+
+**LLM contract.** Groq chat completions with `response_format: {"type": "json_object"}` and temperature 0. The system prompt (`backend/app/llm.py`) asks for exactly:
+
+```json
+{"transactions": [{"amount": "[AMOUNT_1]", "direction": "debit", "merchant": "SHOPEE ID", "occurred_at": "2026-12-12T10:22"}]}
+```
+
+| Field | Rule |
+| --- | --- |
+| `transactions` | At most 10 items |
+| `amount` | Exactly one `[AMOUNT_n]` from this message's map, never a `[BALANCE_n]`. Its real value is read as whole rupiah in either number format (`Rp 50.000,00`, `IDR 50,000.00`): when both `.` and `,` appear the last one is the decimal mark, a separator followed by exactly 3 digits groups thousands, and decimals round to the nearest rupiah. Must be more than 0 |
+| `direction` | `debit` or `credit` |
+| `merchant` | Text or `null`; placeholders in it (for example `[NAME_1]` for a transfer recipient) are swapped back; an unknown placeholder breaks the contract; cut at 200 characters |
+| `occurred_at` | `YYYY-MM-DDTHH:MM`, `YYYY-MM-DD` or `null`, read as Jakarta time. Missing, unreadable, more than 31 days before or 1 day after arrival: `received_at` is used. A date alone on the arrival day keeps the arrival time |
 6. **Opportunistic sweep**: only now, with the new message done, the request runs the sweep helper (below) for at most 1 row, with what is left of a 20 s request budget. A stuck old message never delays the new one or the Shortcut's reply.
 
 **Retry sweeper.** A message can stay `pending` when the Groq call failed or the function was stopped mid-parse. There is no always-on process on Vercel, so one helper, `sweep_stale(max_rows, budget_s)`, runs from three places:

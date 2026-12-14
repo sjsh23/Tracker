@@ -42,3 +42,14 @@ def test_secrets_and_personal_values_never_printed():
         assert secret not in text
     for personal in ("FAKE PERSON", "1234567890"):
         assert personal not in text
+
+
+def test_llm_enabled_needs_key_and_model(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY")
+    with pytest.raises(ValidationError, match="GROQ_API_KEY"):
+        settings(llm_enabled=True)
+    assert settings(llm_enabled=False).llm_enabled is False
+
+
+def test_cron_secret_never_printed():
+    assert "fake-cron-secret" not in repr(settings()) + str(settings())

@@ -13,6 +13,22 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Throwaway Postgres for the `db` tests: the local auth stub plus the migrations,
+    # the same as the local check in supabase/README.md.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:pg@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -25,7 +41,14 @@ jobs:
         run: uv run ruff check .
       - name: Format check
         run: uv run ruff format --check .
-      - name: Tests
+      - name: Test database schema
+        working-directory: supabase
+        run: >-
+          psql "$TEST_DATABASE_URL" -q -v ON_ERROR_STOP=1 -1
+          -f checks/local_auth_stub.sql
+          -f migrations/0001_initial_schema.sql
+          -f migrations/0002_transfers_retries_discard.sql
+      - name: Tests (database tests included)
         run: uv run pytest
 
   frontend:

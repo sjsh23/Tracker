@@ -5,6 +5,7 @@ description = "FastAPI backend for the personal expense tracker"
 requires-python = "==3.12.*"
 dependencies = [
     "fastapi[standard]>=0.168.0",
+    "httpx>=0.29.0",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic-settings>=2.16.4",
 ]
@@ -23,6 +24,7 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+markers = ["db: needs TEST_DATABASE_URL, a throwaway Postgres with the schema applied"]
 
 [dependency-groups]
 dev = [

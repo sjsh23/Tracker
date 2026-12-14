@@ -19,6 +19,10 @@ The pool holds at most 2 connections: enough for two concurrent requests in one
 instance (Vercel's Fluid compute), while saving the TLS handshake on every call.
 Each connection is checked before use, because one kept through a freeze may be dead.
 
+Connections are in autocommit mode: each statement commits on its own, and a
+block that must be atomic runs inside `with conn.transaction():`. That keeps no
+transaction open by accident, for example during a Groq call.
+
 The pool is synchronous on purpose: endpoints that use it are plain `def`
 functions, which FastAPI runs in its thread pool. (Async psycopg cannot run on
 Windows' default event loop, which `fastapi dev` uses on this machine.)
@@ -47,6 +51,7 @@ def get_pool() -> ConnectionPool[Connection[DictRow]]:
                 connection_class=Connection[DictRow],
                 kwargs={
                     "row_factory": dict_row,
+                    "autocommit": True,
                     # No server-side prepared statements: the transaction pooler
                     # may run the next statement on a different Postgres connection.
                     "prepare_threshold": None,
@@ -61,9 +66,9 @@ def get_pool() -> ConnectionPool[Connection[DictRow]]:
 
 
 def get_conn() -> Iterator[Connection[DictRow]]:
-    """FastAPI dependency: one connection per request.
+    """FastAPI dependency: one connection per request, in autocommit mode.
 
-    The block commits when the request succeeds and rolls back on an error.
+    Wrap writes that belong together in `with conn.transaction():`.
     """
     with get_pool().connection() as conn:
         yield conn

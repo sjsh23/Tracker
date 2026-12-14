@@ -92,6 +92,8 @@ There are no sender parsers yet, so every message takes the masking and LLM path
 
 Done when: the backend checks pass; on the hosted backend, a fake test message sent with `curl` to `/ingest` ends as an `llm` draft within the request; `/cron/sweep` answers 200 with the secret and 401 without it. No real receipt needed (that is Gate 2, in step 6).
 
+Status: code and tests done (130 tests, 14 of them against Postgres, which CI now runs too). Waiting for the hosted check in `docs/deploy.md` part 7; the boxes are ticked after it passes.
+
 ## Step 5. App screens, P0 (no receipts needed)
 
 - [ ] App shell: router with the five tabs (Home, Activity, Add, Review, Insights) and the floating tab bar from `docs/design/`; Review badge from `GET /dashboard`; bottom safe area for the installed PWA (`viewport-fit=cover`, `env(safe-area-inset-bottom)`). Insights is a placeholder screen until step 8.

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     supabase_jwt_verify: Literal["jwks", "auth_server"] = "jwks"
     owner_user_id: UUID
     ingest_token: SecretStr
+    # Vercel Cron sends "Authorization: Bearer <CRON_SECRET>". Unset: /cron/sweep is always 401.
+    cron_secret: SecretStr | None = None
 
     groq_api_key: SecretStr | None = None
     groq_model: str | None = None
@@ -62,6 +64,13 @@ class Settings(BaseSettings):
     @classmethod
     def strip_url_slash(cls, value: str) -> str:
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def llm_needs_key_and_model(self) -> "Settings":
+        # Fail at startup, not on the first receipt.
+        if self.llm_enabled and not (self.groq_api_key and self.groq_model):
+            raise ValueError("LLM_ENABLED=true needs GROQ_API_KEY and GROQ_MODEL")
+        return self
 
 
 @lru_cache

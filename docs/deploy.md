@@ -12,6 +12,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
 | 4. Vercel backend | Backend at `https://<backend>.vercel.app` |
 | 5. Vercel frontend | Frontend at `https://<frontend>.vercel.app` |
 | 6. Connect them | The hosted Home shows "Server online" |
+| 7. Ingest check (step 4) | A test message becomes an LLM draft on the hosted backend |
 
 ## 1. Supabase
 
@@ -117,3 +118,54 @@ Good to know:
 3. Open `https://<frontend>.vercel.app/review`: it should show the same placeholder, not a 404 (that proves the rewrite).
 
 Send Claude the two Vercel URLs, the `/health/db` result and the `check_db` output; step 3 of `docs/tasks.md` is then checked and ticked.
+
+## 7. Ingest check (step 4)
+
+Proves the hosted `/ingest` path end to end with a fake message, and that the daily cron endpoint is protected. Run the commands in Git Bash.
+
+1. **Groq.** console.groq.com > API Keys > create a key. Under the data controls settings, check whether Zero Data Retention can be turned on for your plan, and turn it on if it can (`docs/prd.md` open question).
+2. **Backend environment variables** (Vercel backend project > Settings > Environment Variables, Production, type Secret):
+
+   | Key | Value |
+   | --- | --- |
+   | `GROQ_API_KEY` | The key from step 1 |
+   | `GROQ_MODEL` | `openai/gpt-oss-20b` (a production model with JSON mode; check console.groq.com/docs/models if it is gone) |
+   | `LLM_ENABLED` | `true` |
+   | `MASK_NAMES` | Your name as receipts write it, comma separated (for example `YOUR NAME,Y NAME`) |
+   | `MASK_NUMBERS` | Your account and card numbers, digits only, comma separated |
+
+   `CRON_SECRET` is already set from part 4. Then Deployments > latest > **Redeploy**. With `LLM_ENABLED=true` and no key or model, the backend refuses to start: `/health` then fails, which is the signal.
+3. **Cron job.** Settings > Cron Jobs should list `/cron/sweep`, daily at 20:00 UTC (03:00 in Jakarta).
+4. **Test account.** A draft needs an account that matches the sender. In the Supabase SQL editor (your User UID in place of the zeros):
+   ```sql
+   insert into public.accounts (user_id, name, type, sender_match)
+   values ('00000000-0000-0000-0000-000000000000', 'Test', 'bank', 'test.example.com');
+   ```
+5. **Send a fake message**, with your `INGEST_TOKEN`:
+   ```bash
+   API=https://tracker-neon-beta.vercel.app
+   curl -s -X POST "$API/ingest" \
+     -H "X-Ingest-Token: <INGEST_TOKEN>" -H "Content-Type: application/json" \
+     -d '{"source":"email","sender":"bank@test.example.com","subject":"Notifikasi Transaksi","body":"Pembayaran Rp 189.000 ke TOKO CONTOH berhasil dari rek 9876543210. Saldo Rp 4.120.500. Ref 88812345"}'
+   ```
+   Expect `"status":"llm"` and one transaction of `189000`, `debit`, merchant `TOKO CONTOH`, status `review`. `"status":"pending"` means the Groq call failed (key, model or Groq itself); `"failed"` means the account or `LLM_ENABLED` is not set up.
+6. **Check what the LLM saw**, in the SQL editor:
+   ```sql
+   select masked_text, mask_check, response_json
+   from public.llm_requests order by created_at desc limit 1;
+   ```
+   `masked_text` must show only placeholders (`[AMOUNT_1]`, `[ACCOUNT_1]`, `[BALANCE_1]`, `[REF_1]`), none of the numbers.
+7. **Cron endpoint**:
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" "$API/cron/sweep"                                       # 401
+   curl -s -H "Authorization: Bearer <CRON_SECRET>" "$API/cron/sweep"                               # {"processed":0}
+   ```
+8. **Clean up** the test rows:
+   ```sql
+   delete from public.transactions
+   where account_id = (select id from public.accounts where name = 'Test');
+   delete from public.raw_messages where sender = 'bank@test.example.com';  -- also removes its llm_requests rows
+   delete from public.accounts where name = 'Test';
+   ```
+
+Send Claude the `/ingest` response (amounts are fake, so it is safe to paste) and the two cron results; step 4 of `docs/tasks.md` is then ticked.
