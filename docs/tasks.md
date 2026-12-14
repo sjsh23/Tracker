@@ -120,6 +120,8 @@ Status: done. Hosted check on 15 December 2026 (`docs/deploy.md` part 8): `/dash
 
 Done when: on the hosted frontend you log in, see the live dashboard and activity, and move between all five tabs.
 
+Status: code done (`npm run build` passes; locally checked that every page redirects to Login without a session). Waiting for the hosted check with test data in `docs/deploy.md` part 9.
+
 ### 5c. Add, Review, PWA install
 
 - [ ] Add screen, with the category suggestion and the "Next time..." rule hint.

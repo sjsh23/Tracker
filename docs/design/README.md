@@ -27,6 +27,12 @@ Interactive mock-up of all five screens (clickable): https://claude.ai/artifact/
 - Floating pill tab bar: Home, Activity, Add, Review, Insights.
 - Every interactive element has a visible `:focus-visible` outline and a pressed state; touch targets at least 44px.
 
+## Differences in the built app
+
+- The **Export CSV** button (Activity) and the **Settings** button (Home) are left out until step 7, when their endpoints and screens exist: nothing interactive should be dead.
+- Icons are small inline SVGs in the Material Symbols style (`frontend/src/components/Icon.tsx`), not the icon font the Stitch files load from a CDN, so they work offline.
+- Editing a transaction is a full screen (`/transactions/:id`), not a sheet; Add (step 5c) reuses the same form.
+
 ## Behaviour decided during design
 
 - Transactions search filters the list as you type (merchant, category, account, source).

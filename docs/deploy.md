@@ -14,6 +14,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
 | 6. Connect them | The hosted Home shows "Server online" |
 | 7. Ingest check (step 4) | A test message becomes an LLM draft on the hosted backend |
 | 8. App API check (step 5a) | Your login works against the hosted API; sign-ups are off |
+| 9. App screens check (step 5b) | Test data, then Home and Activity checked on the phone |
 
 ## 1. Supabase
 
@@ -225,3 +226,83 @@ Proves that the hosted app endpoints accept your Supabase login and refuse every
    Expect `200` with the token and `401` without it on every line. The dashboard shows this month's totals and the budgets (carried forward from last month if this month had none). A `403` with your token means `OWNER_USER_ID` on Vercel is not your User UID.
 
 Send Claude the table of status codes; step 5a of `docs/tasks.md` is then ticked.
+
+## 9. App screens check (step 5b)
+
+The database has no transactions yet, so this part adds test data first. Every test row has the note `TEST-5b`, so one statement removes them all afterwards.
+
+1. **Add the test data.** Paste this into the Supabase SQL editor and run it (it should say 26 rows). It finds your user from your BCA account and the seed's accounts and categories by name, so nothing needs filling in:
+   - 21 rows this month and 5 last month, so Activity has a second page (20 per page) and the month chip has something to show;
+   - all four accounts, six categories, the three source badges (Auto, LLM, Manual) and three credits (salary, cashback, refund);
+   - Shopping at 870.000 of its 1.000.000 budget (87%), so its bar shows the near-limit colour.
+   ```sql
+   -- 26 test transactions, every one with note 'TEST-5b'.
+   -- This month's dates wrap to today (Jakarta) and are capped at now: none is in the future.
+   with
+     base as (
+       select date_trunc('month', now() at time zone 'Asia/Jakarta') as this_month,
+              extract(day from now() at time zone 'Asia/Jakarta')::int as today
+     ),
+     rows (months_ago, day, at_time, account, category, direction, amount, merchant, source) as (
+       values
+         (0,  0, '08:05', 'Cash',  'Food & drinks', 'debit',    28000, 'Kopi Kenangan',     'manual'),
+         (0,  0, '12:41', 'GoPay', 'Food & drinks', 'debit',    68000, 'GrabFood',          'regex'),
+         (0,  1, '19:03', 'BCA',   'Shopping',      'debit',   245000, 'Tokopedia',         'regex'),
+         (0,  1, '09:10', 'BCA',   'Groceries',     'debit',    42300, 'Indomaret',         'llm'),
+         (0,  2, '07:45', 'GoPay', 'Transport',     'debit',    23500, 'Gojek GoRide',      'regex'),
+         (0,  2, '18:20', 'BCA',   'Bills',         'debit',   412000, 'PLN token listrik', 'regex'),
+         (0,  3, '13:15', 'OVO',   'Food & drinks', 'debit',    55000, 'Solaria',           'regex'),
+         (0,  3, '10:00', 'BCA',   'Others',        'credit', 8500000, 'Salary',            'manual'),
+         (0,  4, '20:30', 'BCA',   'Shopping',      'debit',   310000, 'Shopee',            'llm'),
+         (0,  5, '08:30', 'GoPay', 'Transport',     'debit',    18000, 'Grab Bike',         'regex'),
+         (0,  5, '12:10', 'Cash',  'Food & drinks', 'debit',    35000, 'Warung Padang',     'manual'),
+         (0,  6, '16:45', 'BCA',   'Groceries',     'debit',   187500, 'Superindo',         'regex'),
+         (0,  7, '11:00', 'OVO',   'Others',        'credit',   15000, 'OVO cashback',      'regex'),
+         (0,  8, '21:05', 'BCA',   'Shopping',      'debit',   315000, 'Uniqlo',            'manual'),
+         (0,  9, '09:30', 'BCA',   'Bills',         'debit',   350000, 'Telkomsel',         'regex'),
+         (0, 10, '12:55', 'GoPay', 'Food & drinks', 'debit',    72000, 'ShopeeFood',        'llm'),
+         (0, 11, '17:40', 'BCA',   'Shopping',      'credit',  120000, 'Tokopedia refund',  'regex'),
+         (0, 12, '08:15', 'GoPay', 'Transport',     'debit',    25500, 'Gojek GoRide',      'regex'),
+         (0, 13, '19:30', 'Cash',  'Food & drinks', 'debit',    48000, 'Bakso Pak Kumis',   'manual'),
+         (0, 14, '10:20', 'BCA',   'Others',        'debit',    99000, 'Netflix',           'regex'),
+         (0, 15, '14:05', 'OVO',   'Groceries',     'debit',    64000, 'Alfamart',          'llm'),
+         (1,  2, '12:00', 'GoPay', 'Food & drinks', 'debit',    54000, 'GrabFood',          'regex'),
+         (1,  8, '18:30', 'BCA',   'Shopping',      'debit',   199000, 'Tokopedia',         'regex'),
+         (1, 14, '09:00', 'BCA',   'Bills',         'debit',   405000, 'PLN token listrik', 'regex'),
+         (1, 20, '08:10', 'Cash',  'Food & drinks', 'debit',    26000, 'Kopi Kenangan',     'manual'),
+         (1, 26, '07:50', 'GoPay', 'Transport',     'debit',    21000, 'Gojek GoRide',      'regex')
+     )
+   insert into public.transactions
+     (user_id, account_id, category_id, amount_idr, direction, merchant, occurred_at, status, source, note)
+   select a.user_id, a.id, c.id, r.amount, r.direction, r.merchant,
+          least(
+            (case when r.months_ago = 0
+                  then b.this_month + make_interval(days => r.day % b.today)
+                  else b.this_month - interval '1 month' + make_interval(days => r.day)
+             end + r.at_time::time) at time zone 'Asia/Jakarta',
+            now() - interval '1 minute'  -- a row on today's date never lands later than now
+          ),
+          'confirmed', r.source, 'TEST-5b'
+   from rows r
+   cross join base b
+   join public.accounts a
+     on a.name = r.account
+    and a.user_id = (select user_id from public.accounts where name = 'BCA')
+   join public.categories c
+     on c.name = r.category and c.user_id = a.user_id;
+   ```
+2. **Check on the phone and the laptop**: open `https://tracker-lun6.vercel.app` and log in (iOS offers the saved password).
+   - **Home**: this month's total, the budget bar and days left, By category with Shopping in apricot, and Recent with the 3 newest rows.
+   - **Activity**: rows grouped by day with day totals. Scroll to the end: the 21st row loads as a second page. Try the search (for example `kopi`, `bca`, `llm`), the month chip (last month shows 5 rows), the account chip and the category chip.
+   - **Edit**: tap a row, change its category (keep the "Next time..." box ticked), save; then open another row, tap Delete, and tap again to confirm. Change merchants or categories when testing, not the note, or the cleanup misses that row.
+   - **Tabs**: move between all five tabs; Add and Review show a short "comes next" note, and Insights says "Planned for after v1". The Review badge appears only when something waits for review (none in this test data).
+3. **Clean up** when done:
+   ```sql
+   delete from public.transactions where note = 'TEST-5b';
+   ```
+   A merchant rule saved during the edit test stays. To remove rules saved from an edit today:
+   ```sql
+   delete from public.merchant_rules where created_from = 'edit' and created_at > now() - interval '1 day';
+   ```
+
+Tell Claude what worked and what looked wrong; step 5b of `docs/tasks.md` is then ticked.
