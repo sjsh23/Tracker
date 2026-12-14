@@ -2,6 +2,19 @@
 
 Work top to bottom. One step per Claude Code session: plan first, wait for approval, build, run the checks, commit. Tick a box only when its "Done when" line is true.
 
+## Where we left off (15 December 2026)
+
+Read this first in a new session, then the status line of the current step.
+
+- Steps 1 to 4 and 5a are done and ticked. Everything is committed and pushed to `main`; CI is green.
+- **Current: step 5b** (shell, login, Home, Activity, edit). The code is pushed and deployed (`1f7dd83`). It waits for Josh's hosted check, `docs/deploy.md` part 9: add the `TEST-5b` test data, check the app on the phone and laptop, run the cleanup SQL. When Josh reports back: fix anything he found, tick 5b with a status line, commit and push, then plan 5c (Add screen, Review screen, PWA install).
+- Hosted: backend `https://tracker-neon-beta.vercel.app` (Vercel, region `icn1`), frontend `https://tracker-lun6.vercel.app`, Supabase in Seoul. LLM: Cloudflare Workers AI, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `LLM_JSON_MODE=off`.
+- Open items for Josh, not blocking:
+  - Step 0, the receipt audit (`docs/receipt-audit.md`), gates step 6.
+  - The GitHub repo is public; Josh was told and decides whether to make it private (then the CI check in `CLAUDE.md` needs a login).
+  - `npm audit`: 4 moderate findings, all in the dev-only build chain `vite-plugin-pwa` > `workbox-build` > `glob` > `minimatch`. No non-breaking fix; `--force` would downgrade `vite-plugin-pwa` to 1.1.0. Decision: leave it and recheck when those packages update. Never run `npm audit fix --force` without asking.
+  - `docs/prd.md` is out of date (see the note under step 3); Josh refreshes it.
+
 Two exceptions to "top to bottom":
 
 - Step 0 is Josh's and runs in parallel; it does not block steps 1 to 5.

@@ -54,7 +54,11 @@ A personal expense tracker for one user (Josh) on iPhone, in Indonesia, in IDR. 
 - Write tests with the code: every parser and the masking module get unit tests built from samples in `docs/receipts/`.
 - Run `ruff check`, `ruff format --check` and `pytest` before saying backend work is done; run `npm run build` for frontend work.
 - Ask before adding a dependency that is not in the stack above.
-- Suggest a commit message at the end of each step; commit only when asked.
+- Suggest a commit message at the end of each step; commit only when asked. Commit messages have no `Co-Authored-By` or other Claude attribution line. Push to `main` only when asked.
+- After a push, check CI: `gh` is not installed, but while the repo is public the Actions API answers without login (`curl https://api.github.com/repos/sjsh23/Tracker/actions/runs?head_sha=<sha>`).
+- Step 5 is built in parts (5a, 5b, 5c in `docs/tasks.md`), one per session. Tick a part only after Josh reports its hosted check, and record his results in the part's status line.
+- Database tests (`-m db`, 37 of them) need a throwaway Postgres: start Docker Desktop, run the "Local check" container from `supabase/README.md` with `-p 54329:5432`, apply the stub and migrations, then `TEST_DATABASE_URL=postgresql://postgres:pg@localhost:54329/postgres uv run pytest`. Without it they skip; CI always runs them. Remove the container afterwards.
+- Never type Josh's password into the app or any form: login checks are his. Commands that need a secret read it with `read -s`.
 - Explain changes in plain terms: Josh knows Python, SQL and ML well, and is newer to web backends, Supabase and frontend tooling.
 
 ## Writing style
