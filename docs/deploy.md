@@ -78,13 +78,14 @@ The repo `sjsh23/Tracker` exists. Check that it is **Private** (Settings > Gener
    | `FRONTEND_ORIGINS` | `http://localhost:5173` for now (part 6 adds the real one) |
 
    Don't set `TZ`: functions run in UTC, and the code always converts to Asia/Jakarta itself.
-4. **Deploy.** The first build takes a minute or two. Then open, on the project's production domain (the short `https://<backend>.vercel.app` under Domains, not the long per-deployment URL, which Vercel protects with a login):
+4. **Deploy.** The first build takes a minute or two. Then open, on the project's production domain (here `https://tracker-neon-beta.vercel.app`, listed under Settings > Domains):
    - `/health`: should show `{"status":"ok"}`;
    - `/health/db`: should show `{"status":"ok"}`. `{"status":"error"}` means the database connection failed; the function log (project > Logs) shows the error type. Usually it is a typo in `DATABASE_URL` or the session pooler URI (port 5432) instead of the transaction pooler.
 5. **Check the region**: Settings > Functions > Function Region should say Seoul (`icn1`). Hobby allows exactly one region.
 
 Good to know:
 
+- **Gotcha: always use the production domain** (`https://tracker-neon-beta.vercel.app`), never the long `https://<project>-<team>.vercel.app` URL. The long one is behind Vercel's login (Deployment Protection): it answers 302 to `vercel.com/sso-api`, which the browser reports as a CORS error, not as a redirect. This applies everywhere the backend URL goes: `VITE_API_BASE_URL` (part 5) and the iOS Shortcuts.
 - A cold start (first request after idle time) takes a few seconds, not a minute.
 - Nothing runs after a response is sent, and Hobby cron runs at most once a day; that is why the retry sweeper works the way `docs/api.md` section 4 describes.
 - Changing an environment variable applies only to the **next** deployment: after an edit, Deployments > latest > Redeploy.
@@ -105,6 +106,7 @@ Good to know:
    | `VITE_SUPABASE_URL` | From part 1 |
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | From part 1 |
 
+   **Gotcha:** give the `VITE_*` variables the type **Config**, not **Secret**. Vercel refuses to save a Secret whose name has a public framework prefix such as `VITE_`, because those values end up in the browser bundle anyway. (None of them is secret: the publishable key is meant for the browser.)
 3. Settings > Build and Deployment > Node.js Version: `22.x` (the same as CI).
 4. Deploy. You get `https://<frontend>.vercel.app`.
 

@@ -54,9 +54,11 @@ Status: done. Section 13 of `docs/api.md` maps every element of the five screens
 - [x] Supabase project created; migration and seed applied.
 - [x] `.env` filled from `.env.example` (never committed).
 - [x] GitHub repo; Actions workflow that runs ruff and pytest on every push.
-- [ ] Hosting connected: frontend and backend on Vercel Hobby, backend in `icn1` next to Supabase (`docs/deploy.md`).
+- [x] Hosting connected: frontend and backend on Vercel Hobby, backend in `icn1` next to Supabase (`docs/deploy.md`).
 
 Done when: `GET /health` and `GET /health/db` answer `ok` on the hosted backend and the hosted frontend shows a placeholder Home screen.
+
+Status: done. Backend `https://tracker-neon-beta.vercel.app` (`/health` and `/health/db` ok, region `icn1`), frontend `https://tracker-lun6.vercel.app` ("Server online", `/review` loads), `check_db` OK through the transaction pooler.
 
 Known stale docs: `docs/prd.md` still names Render, Cloudflare Pages and a Singapore region. Josh refreshes it separately; until then `CLAUDE.md` wins.
 
