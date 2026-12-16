@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { Icon } from '../components/Icon'
+import { RuleHint, ruleMerchantOk } from '../components/RuleHint'
 import { ScreenHeader, ScreenMain } from '../components/Shell'
 import { TransactionForm, type FormValues } from '../components/TransactionForm'
 import { LoadState, Notice, PrimaryButton, SecondaryButton } from '../components/ui'
@@ -101,7 +102,7 @@ function EditForm({
 
   const diff = changes(initial, values)
   const categoryName = categories.find((c) => c.id === values.category_id)?.name
-  const offerRule = 'category_id' in diff && Boolean(values.merchant.trim()) && Boolean(categoryName)
+  const offerRule = 'category_id' in diff && ruleMerchantOk(values.merchant) && Boolean(categoryName)
   const valid = Number(values.amount) > 0 && Boolean(values.occurred_at)
 
   async function save() {
@@ -158,17 +159,12 @@ function EditForm({
         locked={locked}
       >
         {offerRule ? (
-          <label className="flex min-h-[44px] items-start gap-gutter-md font-body text-body-md text-dark-on-surface-variant">
-            <input
-              type="checkbox"
-              checked={saveRule}
-              onChange={(e) => setSaveRule(e.target.checked)}
-              className="mt-0.5 h-5 w-5 accent-dark-primary"
-            />
-            <span>
-              Next time, {values.merchant.trim()} is filed under {categoryName} automatically.
-            </span>
-          </label>
+          <RuleHint
+            checked={saveRule}
+            onChange={setSaveRule}
+            merchant={values.merchant}
+            category={categoryName ?? null}
+          />
         ) : null}
       </TransactionForm>
 

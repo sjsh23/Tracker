@@ -12,6 +12,7 @@ const PATHS: Record<string, string> = {
   back: 'M14.5 6l-6 6 6 6',
   close: 'M6 6l12 12M18 6 6 18',
   trash: 'M5 7h14M10 11v6M14 11v6M6.5 7l1 13h9l1-13M9.5 7V4.5h5V7',
+  lock: 'M6.5 10.5h11a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-8.5a1 1 0 0 1 1-1zM8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3M12 15v2',
 }
 
 export type IconName = keyof typeof PATHS

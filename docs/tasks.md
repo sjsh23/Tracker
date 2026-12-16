@@ -161,6 +161,8 @@ Done when:
 ## Step 7. Improve, P1
 
 - [ ] Setup screens and endpoints: edit categories, merchant rules and accounts (`docs/api.md` section 8); the Home settings button leads there.
+- [ ] Backend: reject merchant rules shorter than 4 characters (the PWA already hides the rule hint for them, since 5c).
+- [ ] Outline the "Rp" text in `public/favicon.svg` as paths (so it renders in Mulish everywhere), then regenerate the icons with `pwa-assets.config.mjs`.
 - [ ] Budgets screen.
 - [ ] Transfers (mark, undo, fee row).
 - [ ] CSV export.

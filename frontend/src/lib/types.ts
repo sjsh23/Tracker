@@ -86,3 +86,50 @@ export type Dashboard = {
 }
 
 export type RuleSaved = { id: string; pattern: string; category: CategoryRef } | null
+
+export type Suggestion = {
+  merchant: string
+  rule: { id: string; pattern: string } | null
+  category: CategoryRef | null
+}
+
+export type MessageSource = 'email' | 'sms' | 'screenshot' | 'manual'
+
+export type ReviewDraft = {
+  id: string
+  amount_idr: number
+  direction: Direction
+  merchant: string | null
+  category: CategoryRef | null
+  account: AccountRef
+  occurred_at: string
+  status: 'review'
+  source: Source
+}
+
+export type ReviewItem = {
+  id: string
+  kind: 'llm_draft' | 'possible_duplicate' | 'failed'
+  source: MessageSource
+  sender: string | null
+  account: AccountRef | null
+  received_at: string
+  drafts: ReviewDraft[]
+  llm: {
+    provider: string
+    model: string
+    mask_check: string
+    masked_text: string
+    masked_count: number
+  } | null
+  duplicate_of: {
+    transaction: { id: string; amount_idr: number; merchant: string | null; occurred_at: string }
+    source: MessageSource
+    same_sender: boolean
+    seconds_apart: number
+  } | null
+  body: string | null
+  failure_reason: 'mask_blocked' | 'retries_exhausted' | 'llm_failed' | 'not_parsed' | null
+}
+
+export type ReviewPage = { counts: ReviewCounts; items: ReviewItem[] }

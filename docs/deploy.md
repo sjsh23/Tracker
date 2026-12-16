@@ -15,6 +15,7 @@ Both the backend and the frontend run on **Vercel Hobby**: free, no card, meant 
 | 7. Ingest check (step 4) | A test message becomes an LLM draft on the hosted backend |
 | 8. App API check (step 5a) | Your login works against the hosted API; sign-ups are off |
 | 9. App screens check (step 5b) | Test data, then Home and Activity checked on the phone |
+| 10. Install and review check (step 5c) | The app installed on the iPhone; a manual expense and a confirmed LLM draft |
 
 ## 1. Supabase
 
@@ -306,3 +307,66 @@ The database has no transactions yet, so this part adds test data first. Every t
    ```
 
 Tell Claude what worked and what looked wrong; step 5b of `docs/tasks.md` is then ticked.
+
+## 10. Install and review check (step 5c)
+
+Proves the installed app end to end: install it on the iPhone, add an expense by hand, and confirm an LLM draft made from a fake message. Needs the step 5c commit deployed on Vercel. Every test row is marked (`TEST-5c` in the note, or the sender `bank@test.example.com`), so the cleanup at the end finds them all.
+
+1. **Install the app** on the iPhone: open `https://tracker-lun6.vercel.app` in **Safari** (not another browser), tap **Share** > **Add to Home Screen** > **Add**. The icon shows "Rp" on dark.
+2. **Log in inside the installed app.** It has its own storage, separate from Safari, so it starts logged out; iOS offers the saved password. After a later deploy, the app picks up the new version on the next launch (sometimes the second): close it from the app switcher and open it again.
+3. **Tabs**: move between all five; Insights says "Planned for after v1".
+4. **Add**: tap Add, enter an amount, type a merchant, pick a category and an account, and put `TEST-5c` in **Note**. Then:
+   - a merchant with a saved rule (for example one you saved in the 5b edit test) picks its category as you type;
+   - picking a category for a merchant of 4 or more letters with no rule shows "Next time, ... is filed under ... automatically." (leave it ticked); a merchant shorter than 4 letters never shows it;
+   - Save transaction goes to Activity with "Saved" or "Saved, and the rule too".
+5. **Recreate the Test account.** Part 7's cleanup deleted it. In the Supabase SQL editor (it finds your user from your BCA account, so nothing needs filling in):
+   ```sql
+   insert into public.accounts (user_id, name, type, sender_match)
+   select user_id, 'Test', 'bank', 'test.example.com'
+   from public.accounts where name = 'BCA';
+   ```
+6. **Send two fake messages** in Git Bash, within 2 minutes of each other, with your `INGEST_TOKEN`. Same amount, different text, so the second looks like a duplicate of the first:
+   ```bash
+   API=https://tracker-neon-beta.vercel.app
+   read -r -s -p "Ingest token: " INGEST_TOKEN; echo
+   curl -s -X POST "$API/ingest" \
+     -H "X-Ingest-Token: $INGEST_TOKEN" -H "Content-Type: application/json" \
+     -d '{"source":"email","sender":"bank@test.example.com","subject":"Notifikasi Transaksi","body":"Pembayaran Rp 57.000 ke KOPI CONTOH berhasil dari rek 9876543210. Saldo Rp 4.063.500. Ref 88812346"}'; echo
+   curl -s -X POST "$API/ingest" \
+     -H "X-Ingest-Token: $INGEST_TOKEN" -H "Content-Type: application/json" \
+     -d '{"source":"email","sender":"bank@test.example.com","subject":"Bukti Transaksi","body":"Transaksi Rp 57.000 di KOPI CONTOH sukses. Rek 9876543210. Ref 88812399"}'; echo
+   unset INGEST_TOKEN
+   ```
+   Expect `"status":"llm"` for both (`"pending"` means the LLM call failed; part 7 step 6 lists the causes).
+7. **Make the other two kinds of review item**, in the SQL editor. The second message becomes a plain possible duplicate (with no sender parsers yet, only the SQL can make one), and a failed message gives you a card to fill in by hand:
+   ```sql
+   update public.raw_messages set parse_status = 'review'
+   where sender = 'bank@test.example.com' and subject = 'Bukti Transaksi';
+
+   insert into public.raw_messages (user_id, source, sender, subject, body, received_at, parse_status, parse_attempts)
+   select user_id, 'email', 'bank@test.example.com', 'Gagal dibaca',
+          'Pembelian Rp 42.000 di WARUNG CONTOH', now(), 'failed', 3
+   from public.accounts where name = 'Test';
+   ```
+8. **Review** in the installed app (the tab badge shows 3). The queue is newest first:
+   - the screen loads, then retries stale messages in the background; nothing should jump or reset while you type;
+   - **Couldn't read this message** (open first, "The LLM did not answer after 3 tries"): the original text is shown. Fill in Rp 42.000, a merchant and the Test account, and tap **Confirm** (or Discard, to try that button);
+   - **Possible duplicate** (KOPI CONTOH, Rp 57.000, "Two Test emails with the same amount, ... apart"): tap **Keep one**;
+   - **Drafted by the LLM** (the first KOPI CONTOH message): "What the LLM saw" shows placeholders like `[AMOUNT_1]` in blue and none of the numbers. Change its category, keep the "Next time..." box ticked, and tap **Confirm**. (Before Keep one, this card also says it looks like a duplicate and offers Keep one instead of Discard: the two messages match each other.)
+   - the badge counts down and the screen ends with "Nothing to check."
+9. **Home and Activity** show the manual expense and the confirmed KOPI CONTOH row (and the WARUNG CONTOH row if you confirmed it).
+10. **Clean up** when done:
+    ```sql
+    delete from public.transactions where note = 'TEST-5c';
+    delete from public.transactions
+    where raw_message_id in (select id from public.raw_messages where sender = 'bank@test.example.com');
+    delete from public.raw_messages where sender = 'bank@test.example.com';  -- also removes their llm_requests rows
+    delete from public.accounts where name = 'Test';
+    ```
+    Rules saved today from Add (`manual`) and Review (`edit`) stay. To remove them:
+    ```sql
+    delete from public.merchant_rules
+    where created_from in ('manual', 'edit') and created_at > now() - interval '1 day';
+    ```
+
+Tell Claude what worked and what looked wrong; step 5c, and with it step 5, of `docs/tasks.md` is then ticked.

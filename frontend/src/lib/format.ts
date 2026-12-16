@@ -1,7 +1,7 @@
 // Display helpers. Money is whole rupiah, shown with dot thousands separators and no
 // decimals (Rp 4.312.500). Dates and times are always in Jakarta time.
 
-import type { Direction, Source } from './types'
+import type { Direction, MessageSource, Source } from './types'
 
 const TZ = 'Asia/Jakarta'
 const groups = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
@@ -106,4 +106,40 @@ export function toLocalInput(iso: string): string {
 
 export function fromLocalInput(value: string): string {
   return `${value}:00+07:00`
+}
+
+/** Message sources as they read in a sentence: "an email", "an SMS". */
+const SOURCE_NOUN: Record<MessageSource, string> = {
+  email: 'email',
+  sms: 'SMS',
+  screenshot: 'screenshot',
+  manual: 'manual entry',
+}
+
+export function sourceNoun(source: MessageSource): string {
+  return SOURCE_NOUN[source]
+}
+
+/** "an email", "an SMS", "a screenshot", "a manual entry". */
+export function withArticle(word: string): string {
+  return `${/^[aeiou]|^SMS/i.test(word) ? 'an' : 'a'} ${word}`
+}
+
+/** A gap between two messages: "40 s", "12 min", "3 h", "2 days". */
+export function formatGap(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`
+  if (seconds < 86_400) return `${Math.round(seconds / 3600)} h`
+  const days = Math.round(seconds / 86_400)
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+/** "at 10:22" today, "yesterday at 10:22", else "on 10 December at 10:22". */
+export function atTime(iso: string, today: Date = new Date()): string {
+  const moment = new Date(iso)
+  const ago = daysBetween(jakartaDate(today), jakartaDate(moment))
+  const time = clock.format(moment)
+  if (ago === 0) return `at ${time}`
+  if (ago === 1) return `yesterday at ${time}`
+  return `on ${dayMonth.format(moment)} at ${time}`
 }

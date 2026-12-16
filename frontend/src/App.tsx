@@ -5,10 +5,12 @@ import { Navigate, Route, Routes } from 'react-router'
 import { Shell } from './components/Shell'
 import { RequireAuth } from './lib/auth'
 import { Activity } from './screens/Activity'
+import { Add } from './screens/Add'
 import { EditTransaction } from './screens/EditTransaction'
 import { Home } from './screens/Home'
 import { Login } from './screens/Login'
-import { Placeholder, ReviewPlaceholder } from './screens/Placeholder'
+import { Placeholder } from './screens/Placeholder'
+import { Review } from './screens/Review'
 
 export default function App() {
   return (
@@ -24,8 +26,8 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="transactions" element={<Activity />} />
         <Route path="transactions/:id" element={<EditTransaction />} />
-        <Route path="add" element={<Placeholder title="Add" text="Adding transactions by hand comes next." />} />
-        <Route path="review" element={<ReviewPlaceholder />} />
+        <Route path="add" element={<Add />} />
+        <Route path="review" element={<Review />} />
         <Route
           path="insights"
           element={<Placeholder title="Insights" text="Planned for after v1." />}

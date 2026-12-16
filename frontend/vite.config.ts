@@ -21,10 +21,25 @@ export default defineConfig({
         display: 'standalone',
         background_color: '#12131A',
         theme_color: '#12131A',
-        icons: [], // PNG icons and the Add to Home Screen setup come in step 5
+        id: '/',
+        orientation: 'portrait',
+        // Made from public/favicon.svg with `npx @vite-pwa/assets-generator`
+        // (settings in pwa-assets.config.mjs).
+        // iOS ignores these and uses the apple-touch-icon link in index.html.
+        icons: [
+          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'maskable-icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
       },
     }),
   ],
