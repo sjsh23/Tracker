@@ -2,12 +2,12 @@
 
 Work top to bottom. One step per Claude Code session: plan first, wait for approval, build, run the checks, commit. Tick a box only when its "Done when" line is true.
 
-## Where we left off (15 December 2026)
+## Where we left off (16 December 2026)
 
 Read this first in a new session, then the status line of the current step.
 
-- Steps 1 to 4 and 5a are done and ticked. Everything is committed and pushed to `main`; CI is green.
-- **Current: step 5b** (shell, login, Home, Activity, edit). The code is pushed and deployed (`1f7dd83`). It waits for Josh's hosted check, `docs/deploy.md` part 9: add the `TEST-5b` test data, check the app on the phone and laptop, run the cleanup SQL. When Josh reports back: fix anything he found, tick 5b with a status line, commit and push, then plan 5c (Add screen, Review screen, PWA install).
+- Steps 1 to 4, 5a and 5b are done and ticked. Everything is committed and pushed to `main`; CI is green.
+- **Current: step 5c** (Add screen, Review screen, PWA install). The plan is `docs/plans/5c.md`, approved by Josh with three changes (folded in). After the build: Josh's hosted check, `docs/deploy.md` part 10, then tick 5c and step 5.
 - Hosted: backend `https://tracker-neon-beta.vercel.app` (Vercel, region `icn1`), frontend `https://tracker-lun6.vercel.app`, Supabase in Seoul. LLM: Cloudflare Workers AI, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, `LLM_JSON_MODE=off`.
 - Open items for Josh, not blocking:
   - Step 0, the receipt audit (`docs/receipt-audit.md`), gates step 6.
@@ -126,14 +126,14 @@ Status: done. Hosted check on 15 December 2026 (`docs/deploy.md` part 8): `/dash
 
 ### 5b. Frontend shell, login, Home, Activity
 
-- [ ] App shell: router (react-router) with the five tabs (Home, Activity, Add, Review, Insights) and the floating tab bar from `docs/design/`; Review badge from `GET /dashboard`; bottom safe area for the installed PWA (`viewport-fit=cover`, `env(safe-area-inset-bottom)`). Insights is a placeholder screen until step 8.
-- [ ] Login with supabase-js; the API client sends the session token.
-- [ ] Home dashboard.
-- [ ] Activity: search as you type, filters, pages, edit and delete.
+- [x] App shell: router (react-router) with the five tabs (Home, Activity, Add, Review, Insights) and the floating tab bar from `docs/design/`; Review badge from `GET /dashboard`; bottom safe area for the installed PWA (`viewport-fit=cover`, `env(safe-area-inset-bottom)`). Insights is a placeholder screen until step 8.
+- [x] Login with supabase-js; the API client sends the session token.
+- [x] Home dashboard.
+- [x] Activity: search as you type, filters, pages, edit and delete.
 
 Done when: on the hosted frontend you log in, see the live dashboard and activity, and move between all five tabs.
 
-Status: code done (`npm run build` passes; locally checked that every page redirects to Login without a session). Waiting for the hosted check with test data in `docs/deploy.md` part 9.
+Status: done. Hosted check on 16 December 2026 (`docs/deploy.md` part 9): login, Home, Activity search, filters and paging, edit, two-tap delete and all five tabs work on the laptop and the iPhone; the test data was removed with the cleanup SQL.
 
 ### 5c. Add, Review, PWA install
 
